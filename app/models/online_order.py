@@ -26,6 +26,12 @@ class OnlineOrder(Base):
     commission_percent = Column(Numeric(5, 2), nullable=False, default=5)
     commission_amount = Column(Numeric(12, 2), nullable=False, default=0)
     business_payout = Column(Numeric(12, 2), nullable=False, default=0)
+    commission_status = Column(
+        String(20),
+        nullable=False,
+        default="NOT_DUE",
+        server_default="NOT_DUE",
+    )
     total_amount = Column(Numeric(12, 2), nullable=False)
 
     payment_method = Column(String(30), nullable=False, default="MPESA")

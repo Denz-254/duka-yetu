@@ -81,7 +81,7 @@ class Settings(BaseSettings):
     STRIPE_ENTERPRISE_MONTHLY_PRICE_ID: str = Field(default="")
     STRIPE_ENTERPRISE_YEARLY_PRICE_ID: str = Field(default="")
 
-    # Public API base used for Safaricom callbacks (use ngrok/cloud URL in sandbox)
+    # Public HTTPS API base Safaricom can reach for STK callbacks
     API_BASE_URL: str = Field(default="http://localhost:8001")
     MPESA_CALLBACK_BASE_URL: str = Field(default="")
 
@@ -91,8 +91,9 @@ class Settings(BaseSettings):
     MPESA_CONSUMER_SECRET: str = Field(default="")
     MPESA_PASSKEY: str = Field(default="")
     MPESA_SHORTCODE: str = Field(default="174379")
+    MPESA_CREDENTIALS_ENCRYPTION_KEY: str = Field(default="")
 
-    # KopoKopo STK for customer checkout. Sandbox does not prompt a real phone.
+    # Legacy KopoKopo settings used only to poll previously-started payments.
     KOPOKOPO_ENVIRONMENT: str = Field(default="sandbox")  # sandbox | production
     KOPOKOPO_BASE_URL: str = Field(default="https://sandbox.kopokopo.com")
     KOPOKOPO_CLIENT_ID: str = Field(default="")

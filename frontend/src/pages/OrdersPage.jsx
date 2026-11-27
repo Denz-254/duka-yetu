@@ -134,7 +134,9 @@ const OrdersPage = () => {
                   <div className="text-right">
                     <p className="font-bold text-primary-600">{formatCurrency(order.total_amount)}</p>
                     <p className="text-xs text-gray-500">
-                      Payout {formatCurrency(order.business_payout)} · Fee {formatCurrency(order.commission_amount)}
+                      {order.payment_status === 'PAID'
+                        ? `Received by your M-Pesa ${formatCurrency(order.business_payout)} · Commission owed ${formatCurrency(order.commission_amount)}`
+                        : `Seller receives ${formatCurrency(order.business_payout)} · Estimated commission ${formatCurrency(order.commission_amount)}`}
                     </p>
                     <div className="flex gap-2 justify-end mt-1">
                       <span className={`text-xs px-2 py-1 rounded-full ${

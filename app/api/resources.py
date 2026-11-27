@@ -285,7 +285,7 @@ def update_business_profile(
 _PAYMENT_SECRET_KEYS = {
     "stripe_secret_key",
 }
-_LEGACY_BUSINESS_MPESA_KEYS = {
+_BUSINESS_MPESA_SECRET_KEYS = {
     "mpesa_consumer_key",
     "mpesa_consumer_secret",
     "mpesa_passkey",
@@ -301,38 +301,65 @@ def _public_settings(section: str, values: dict) -> dict:
                 data.pop(key, None)
         return data
 
+    known_secrets = _PAYMENT_SECRET_KEYS | _BUSINESS_MPESA_SECRET_KEYS
+    for key in list(data):
+        if key not in known_secrets and any(
+            marker in key.lower() for marker in ("secret", "passkey", "private_key")
+        ):
+            data.pop(key, None)
     for key in _PAYMENT_SECRET_KEYS:
         stored = data.pop(key, None)
         data[f"{key}_set"] = bool(stored)
-    for key in _LEGACY_BUSINESS_MPESA_KEYS:
-        data.pop(key, None)
-    data.pop("mpesa_passkey_set", None)
+    for key in _BUSINESS_MPESA_SECRET_KEYS:
+        stored = data.pop(key, None)
+        data[f"{key}_set"] = bool(stored)
     return data
 
 
 def _merge_payment_settings(existing: dict, incoming: dict) -> dict:
     merged = {**(existing or {}), **(incoming or {})}
-    for key in _LEGACY_BUSINESS_MPESA_KEYS:
-        merged.pop(key, None)
-    merged.pop("mpesa_passkey_set", None)
-    for key in _PAYMENT_SECRET_KEYS:
+    for key in _PAYMENT_SECRET_KEYS | _BUSINESS_MPESA_SECRET_KEYS:
         value = incoming.get(key) if incoming else None
+        if isinstance(value, str):
+            value = value.strip()
         # Keep previous secret when UI sends blank / masked placeholder.
         if value is None or value == "" or str(value).startswith("••••"):
             if key in (existing or {}):
                 merged[key] = existing[key]
             else:
                 merged.pop(key, None)
+        elif key in _BUSINESS_MPESA_SECRET_KEYS:
+            if not isinstance(value, str):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Daraja credentials must be text values.",
+                )
+            from app.services.mpesa import MpesaError, encrypt_business_credential
+
+            try:
+                merged[key] = encrypt_business_credential(value.strip())
+            except MpesaError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=str(exc),
+                ) from exc
         else:
             merged[key] = str(value).strip()
     if "mpesa_account_type" in merged:
         account_type = str(merged["mpesa_account_type"]).lower()
         merged["mpesa_account_type"] = account_type if account_type in {"paybill", "till", "send_money"} else "paybill"
+    environment = str(merged.get("mpesa_environment") or "sandbox").strip().lower()
+    if environment not in {"sandbox", "production"}:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Daraja environment must be sandbox or production.",
+        )
+    merged["mpesa_environment"] = environment
     return _normalize_seller_mpesa(merged)
 
 
 def _normalize_seller_mpesa(merged: dict) -> dict:
-    """Sellers store a Paybill, Till, or phone. Daraja secrets are rejected."""
+    """Validate a business's M-Pesa destination."""
     import re
 
     from app.services.mpesa import MpesaError, display_phone, normalize_phone
@@ -376,7 +403,7 @@ def _normalize_seller_mpesa(merged: dict) -> dict:
         label = "Till number" if account_type == "till" else "Paybill number"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Enter a {label} with 5 to 8 digits. Sellers do not need Daraja credentials.",
+            detail=f"Enter a {label} with 5 to 8 digits.",
         )
     return merged
 
@@ -404,7 +431,7 @@ def update_business_settings(
     existing_section = dict(current.get(payload.section) or {})
 
     if payload.section == "payment":
-        # Card secrets stay in the environment. Seller M-Pesa is a Paybill, Till, or phone.
+        # Stripe secrets stay in the environment; business Daraja secrets are encrypted here.
         if payload.values.get("stripe_secret_key"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

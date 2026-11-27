@@ -17,10 +17,19 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.models.business import Business
+from app.models.mpesa_transaction import MpesaTransaction
 from app.models.online_order import OnlineOrder
 from app.models.product import Product
 from app.models.resources import Category
-from app.services.mpesa import MpesaError, build_payment_instructions, seller_payment_destination
+from app.services.mpesa import (
+    BUSINESS_DARAJA_SECRET_KEYS,
+    MpesaError,
+    build_payment_instructions,
+    initiate_stk_push,
+    mpesa_callback_url,
+    resolve_business_credentials,
+    seller_payment_destination,
+)
 
 router = APIRouter()
 
@@ -226,6 +235,8 @@ class MarketplaceCheckoutResponse(BaseModel):
     commission_amount: Decimal
     status: str
     customer_message: str
+    collection_mode: str
+    request_status_uncertain: bool = False
     payment_instructions: dict = {}
 
 
@@ -311,8 +322,27 @@ async def marketplace_checkout(payload: MarketplaceCheckoutRequest, db: Session 
     business = db.query(Business).filter(Business.id == business_id).first()
     commission_percent = _money(settings.MARKETPLACE_COMMISSION_PERCENT)
     commission_amount = _money(subtotal * commission_percent / Decimal("100"))
-    business_payout = _money(subtotal - commission_amount)
     total = _money(subtotal)
+    business_payout = total
+    destination = seller_payment_destination(business.settings or {}, business.phone or "")
+    payment_settings = (business.settings or {}).get("payment") or {}
+    if not destination["mpesa_enabled"]:
+        raise HTTPException(status_code=400, detail="M-Pesa is turned off for this shop.")
+
+    credentials = None
+    has_daraja_secrets = all(payment_settings.get(key) for key in BUSINESS_DARAJA_SECRET_KEYS)
+    if destination["account_type"] in {"paybill", "till"} and has_daraja_secrets:
+        try:
+            credentials = resolve_business_credentials(business.settings or {})
+        except MpesaError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if credentials and total != total.to_integral_value():
+        raise HTTPException(
+            status_code=400,
+            detail="Daraja STK Push supports whole-KES amounts. Adjust the cart total before checkout.",
+        )
+    if credentials and total < 1:
+        raise HTTPException(status_code=400, detail="M-Pesa STK amount must be at least KES 1.")
 
     order = OnlineOrder(
         business_id=business_id,
@@ -326,6 +356,7 @@ async def marketplace_checkout(payload: MarketplaceCheckoutRequest, db: Session 
         commission_percent=commission_percent,
         commission_amount=commission_amount,
         business_payout=business_payout,
+        commission_status="NOT_DUE",
         total_amount=total,
         payment_method="MPESA",
         payment_status="PENDING",
@@ -334,7 +365,80 @@ async def marketplace_checkout(payload: MarketplaceCheckoutRequest, db: Session 
     db.add(order)
     db.flush()
 
-    destination = seller_payment_destination(business.settings or {}, business.phone or "")
+    if credentials:
+        try:
+            callback_url = mpesa_callback_url()
+        except MpesaError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=503,
+                detail=str(exc),
+            ) from exc
+        payment = MpesaTransaction(
+            business_id=business.id,
+            user_id=None,
+            phone_number=payload.customer_phone,
+            amount=total,
+            account_reference=order.order_number,
+            description="Marketplace order",
+            status="PENDING",
+            source="MARKETPLACE",
+            cart_snapshot={"order_id": str(order.id), "provider": "DARAJA"},
+            callback_payload={},
+        )
+        order.payment_details = {"collection_mode": "daraja"}
+        db.add(payment)
+        db.commit()
+        db.refresh(payment)
+        try:
+            result = await initiate_stk_push(
+                credentials=credentials,
+                phone_number=payload.customer_phone,
+                amount=int(total),
+                account_reference=order.order_number.replace("-", "")[:12],
+                transaction_desc="Marketplace order",
+                callback_url=callback_url,
+            )
+        except MpesaError as exc:
+            payment.result_desc = str(exc)
+            uncertain = bool((exc.details or {}).get("payment_status_uncertain"))
+            if not uncertain:
+                payment.status = "FAILED"
+                payment.completed_at = datetime.utcnow()
+                order.payment_status = "FAILED"
+            db.commit()
+            if not uncertain:
+                raise HTTPException(status_code=502, detail=str(exc)) from exc
+            return MarketplaceCheckoutResponse(
+                order_id=str(order.id),
+                order_number=order.order_number,
+                payment_id=str(payment.id),
+                amount=order.total_amount,
+                commission_amount=order.commission_amount,
+                status="PENDING",
+                collection_mode="daraja",
+                request_status_uncertain=True,
+                customer_message=str(exc),
+            )
+
+        payment.checkout_request_id = result.get("checkout_request_id")
+        payment.merchant_request_id = result.get("merchant_request_id")
+        payment.phone_number = result["phone_number"]
+        payment.result_desc = result.get("customer_message")
+        order.mpesa_checkout_request_id = payment.checkout_request_id
+        db.commit()
+        db.refresh(order)
+        return MarketplaceCheckoutResponse(
+            order_id=str(order.id),
+            order_number=order.order_number,
+            payment_id=str(payment.id),
+            amount=order.total_amount,
+            commission_amount=order.commission_amount,
+            status="PENDING",
+            collection_mode="daraja",
+            customer_message="M-Pesa prompt sent. Check your phone and enter your PIN to complete payment.",
+        )
+
     try:
         instructions = build_payment_instructions(destination, f"{total:.2f}", order.order_number)
     except MpesaError as exc:
@@ -354,6 +458,7 @@ async def marketplace_checkout(payload: MarketplaceCheckoutRequest, db: Session 
         amount=order.total_amount,
         commission_amount=order.commission_amount,
         status="PENDING",
+        collection_mode="manual",
         customer_message=(
             "Follow the M-Pesa steps. The shop confirms the order after the payment message arrives."
         ),

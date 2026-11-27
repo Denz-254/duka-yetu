@@ -13,6 +13,13 @@ const defaultSettings = {
   mpesa_shortcode: '',
   mpesa_account_number: '',
   mpesa_send_money_phone: '',
+  mpesa_environment: 'sandbox',
+  mpesa_consumer_key: '',
+  mpesa_consumer_secret: '',
+  mpesa_passkey: '',
+  mpesa_consumer_key_set: false,
+  mpesa_consumer_secret_set: false,
+  mpesa_passkey_set: false,
   card_processor: 'stripe',
   stripe_publishable_key: '',
   currency: 'KES',
@@ -66,6 +73,10 @@ const PaymentSettingsPage = () => {
         mpesa_shortcode: settings.mpesa_shortcode,
         mpesa_account_number: settings.mpesa_account_number,
         mpesa_send_money_phone: settings.mpesa_send_money_phone,
+        mpesa_environment: settings.mpesa_environment,
+        mpesa_consumer_key: settings.mpesa_consumer_key,
+        mpesa_consumer_secret: settings.mpesa_consumer_secret,
+        mpesa_passkey: settings.mpesa_passkey,
         card_processor: settings.card_processor,
         stripe_publishable_key: settings.stripe_publishable_key,
         currency: settings.currency,
@@ -76,6 +87,9 @@ const PaymentSettingsPage = () => {
       setSettings((current) => ({
         ...current,
         ...data,
+        mpesa_consumer_key: '',
+        mpesa_consumer_secret: '',
+        mpesa_passkey: '',
       }));
       toast.success('Payment settings saved successfully');
     } catch (error) {
@@ -126,7 +140,7 @@ const PaymentSettingsPage = () => {
             Payment Settings
           </h1>
           <p className="text-gray-500 text-sm mt-1">
-            Choose how customers pay you. You do not need a Safaricom Daraja account.
+            Configure how customers pay your business directly through M-Pesa.
           </p>
         </div>
         <button
@@ -201,7 +215,7 @@ const PaymentSettingsPage = () => {
             <div className="border-t border-gray-100 pt-4">
               <h3 className="font-semibold text-gray-800 mb-2">How customers pay you</h3>
               <p className="text-sm text-gray-500 mb-4">
-                Money goes straight to your Paybill, Till, or phone. After the M-Pesa message arrives, mark the sale or order as paid. Daraja keys stay with the platform and are only used for subscriptions and featured products.
+                Daraja STK prompts send customer payments directly to your Paybill or Till. Your Daraja credentials are encrypted before storage and are never shown again after saving. Platform subscription and featured-product payments remain separate.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -255,6 +269,53 @@ const PaymentSettingsPage = () => {
                       Customers type this as the Paybill account. Leave it empty and online orders will use the order number so you can match the message.
                     </p>
                   </div>
+                )}
+                {settings.mpesa_account_type !== 'send_money' && (
+                  <>
+                    <div>
+                      <label className="label-primary">Daraja environment</label>
+                      <select
+                        value={settings.mpesa_environment}
+                        onChange={(e) => setSettings({ ...settings, mpesa_environment: e.target.value })}
+                        className="input-primary bg-white text-gray-800"
+                      >
+                        <option value="sandbox">Sandbox (testing)</option>
+                        <option value="production">Production (real payments)</option>
+                      </select>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Use production only with Safaricom-approved live credentials and shortcode.
+                      </p>
+                    </div>
+                    <div className="md:col-span-2 rounded-lg border border-amber-100 bg-amber-50 p-4">
+                      <h4 className="font-medium text-gray-800">Daraja API credentials</h4>
+                      <p className="text-xs text-gray-600 mt-1">
+                        Enter the Consumer Key, Consumer Secret, and Lipa Na M-Pesa Online Passkey issued for this shortcode. Leave a field blank to keep its saved value.
+                      </p>
+                    </div>
+                    {[
+                      ['mpesa_consumer_key', 'Consumer Key', 'mpesa_consumer_key_set'],
+                      ['mpesa_consumer_secret', 'Consumer Secret', 'mpesa_consumer_secret_set'],
+                      ['mpesa_passkey', 'Lipa Na M-Pesa Online Passkey', 'mpesa_passkey_set'],
+                    ].map(([key, label, setKey]) => (
+                      <div key={key}>
+                        <label className="label-primary">{label}</label>
+                        <input
+                          type="password"
+                          value={settings[key]}
+                          onChange={(e) => setSettings({ ...settings, [key]: e.target.value })}
+                          className="input-primary bg-white text-gray-800"
+                          autoComplete="new-password"
+                          placeholder={settings[setKey] ? 'Saved securely — enter a new value to replace' : 'Enter credential'}
+                        />
+                        {settings[setKey] && (
+                          <p className="text-xs text-green-700 mt-1">A credential is saved securely.</p>
+                        )}
+                      </div>
+                    ))}
+                    <p className="md:col-span-2 text-xs text-gray-500">
+                      Daraja STK requires your Paybill or Till to be enabled for Lipa Na M-Pesa Online. Manual payment instructions remain available if credentials are not configured.
+                    </p>
+                  </>
                 )}
               </div>
             </div>

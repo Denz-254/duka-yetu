@@ -32,6 +32,7 @@ class OrderItemOut(BaseModel):
     items: list
     total_amount: float
     commission_amount: float
+    commission_status: str
     business_payout: float
     payment_status: str
     fulfillment_status: str
@@ -71,6 +72,7 @@ def _order_out(order: OnlineOrder) -> OrderItemOut:
         items=order.items or [],
         total_amount=float(order.total_amount),
         commission_amount=float(order.commission_amount),
+        commission_status=order.commission_status,
         business_payout=float(order.business_payout),
         payment_status=order.payment_status,
         fulfillment_status=order.fulfillment_status,
@@ -225,6 +227,7 @@ async def mark_order_paid(
         product.stock_quantity -= qty
 
     order.payment_status = "PAID"
+    order.commission_status = "OWED" if order.commission_amount > 0 else "NOT_DUE"
     order.fulfillment_status = "PROCESSING"
     order.paid_at = datetime.utcnow()
     if receipt:

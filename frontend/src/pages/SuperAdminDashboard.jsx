@@ -253,7 +253,7 @@ const SuperAdminDashboard = () => {
             ['Shoppers', overview?.shoppers],
             ['POS revenue', overview?.pos_revenue != null ? formatCurrency(overview.pos_revenue) : '—'],
             ['Marketplace', overview?.marketplace_revenue != null ? formatCurrency(overview.marketplace_revenue) : '—'],
-            ['Commission', overview?.platform_commission != null ? formatCurrency(overview.platform_commission) : '—'],
+            ['Commission owed', overview?.platform_commission != null ? formatCurrency(overview.platform_commission) : '—'],
             ['Featured live', overview?.featured_active],
           ].map(([label, value]) => (
             <div key={label} className="admin-stat-card">
@@ -267,7 +267,7 @@ const SuperAdminDashboard = () => {
           <div className="admin-panel__title">
             <h2><FaChartLine /> Business performance</h2>
           </div>
-          <p className="admin-panel__subtitle">Sales, online GMV, and commission per registered shop</p>
+          <p className="admin-panel__subtitle">Sales, online GMV, and outstanding commission by shop</p>
           <div className="admin-table-wrap">
             <table className="admin-table">
               <thead>
@@ -276,7 +276,7 @@ const SuperAdminDashboard = () => {
                   <th>Plan</th>
                   <th>POS sales</th>
                   <th>Online</th>
-                  <th>Platform cut</th>
+                  <th>Commission owed</th>
                   <th>Invoice</th>
                 </tr>
               </thead>
@@ -309,7 +309,7 @@ const SuperAdminDashboard = () => {
                     </td>
                     <td data-label="POS Sales">{formatCurrency(biz.sales_revenue || 0)} <span>({biz.sales_count || 0})</span></td>
                     <td data-label="Online">{formatCurrency(biz.online_revenue || 0)}</td>
-                    <td data-label="Platform Cut" className="admin-table__green">{formatCurrency(biz.platform_commission || 0)}</td>
+                    <td data-label="Commission owed">{formatCurrency(biz.platform_commission || 0)}</td>
                     <td data-label="Invoice">
                       <button type="button" onClick={() => downloadInvoice(biz.id, biz.name)} className="admin-table__button">
                         <FaFileInvoice /> Sub invoice

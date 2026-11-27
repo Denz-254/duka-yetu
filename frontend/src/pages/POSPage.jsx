@@ -54,9 +54,10 @@ const POSPage = () => {
   useEffect(() => {
     setPaymentMethod((current) => {
       if (current !== 'MPESA' && current !== 'SEND_MONEY') return current;
+      if (mpesaMode.mpesa_enabled === false) return 'CASH';
       return mpesaMode.account_type === 'send_money' ? 'SEND_MONEY' : 'MPESA';
     });
-  }, [mpesaMode.account_type]);
+  }, [mpesaMode.account_type, mpesaMode.mpesa_enabled]);
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -107,7 +108,7 @@ const POSPage = () => {
           items: cartItems,
           phone_number: customerPhone.trim(),
         });
-        setStkMessage(started.data.customer_message || 'Waiting for KopoKopo...');
+        setStkMessage(started.data.customer_message || 'Waiting for Daraja...');
         let settled = null;
         for (let attempt = 0; attempt < 20; attempt += 1) {
           const status = await payments.mpesaStatus(started.data.payment_id);
@@ -118,11 +119,11 @@ const POSPage = () => {
           if (status.data.status === 'FAILED') {
             throw new Error(status.data.result_desc || 'M-Pesa payment failed');
           }
-          setStkMessage(status.data.result_desc || 'Waiting for KopoKopo to confirm...');
+          setStkMessage(status.data.result_desc || 'Waiting for Safaricom to confirm...');
           await new Promise((resolve) => setTimeout(resolve, 2000));
         }
         if (!settled) {
-          throw new Error('KopoKopo has not confirmed this payment yet. Check the sale before charging again.');
+          throw new Error('Safaricom has not confirmed this payment yet. Check the sale before charging again.');
         }
         response = { data: settled };
       } else {
@@ -151,7 +152,7 @@ const POSPage = () => {
 
   const paymentMethods = [
     { value: 'CASH', icon: FaMoneyBillWave, label: 'Cash' },
-    {
+    ...(mpesaMode.mpesa_enabled === false ? [] : [{
       value: mobileMethod,
       icon: FaMobileAlt,
       label: mpesaMode.account_type === 'till'
@@ -159,7 +160,7 @@ const POSPage = () => {
         : mpesaMode.account_type === 'send_money'
           ? 'Send Money'
           : 'Paybill',
-    },
+    }]),
     { value: 'CARD', icon: FaCreditCard, label: 'Card' },
   ];
   const mpesaGuide = mpesaSteps(mpesaMode, formatCurrency(total));
@@ -369,7 +370,7 @@ const POSPage = () => {
                     <p className="text-sm font-medium text-gray-800">Send M-Pesa prompt</p>
                     <p className="text-sm text-gray-600">
                       {mpesaMode.sandbox
-                        ? 'Sandbox mode does not send a PIN prompt to a real phone. The sale closes when KopoKopo simulates the payment.'
+                        ? 'Sandbox requests use Daraja test credentials and may not prompt a real phone. Switch to production only after Safaricom approves the business account.'
                         : 'The customer enters their M-Pesa PIN. The sale closes when the payment is confirmed.'}
                     </p>
                     <label className="text-sm font-medium text-gray-700 block">Customer phone</label>

@@ -40,6 +40,7 @@ const MarketplaceCheckoutPage = () => {
   const [status, setStatus] = useState('');
   const [orderResult, setOrderResult] = useState(null);
   const [pendingOrder, setPendingOrder] = useState(null);
+  const [paymentFailed, setPaymentFailed] = useState(false);
   const sellers = [...new Set(items.map((item) => item.business_id))];
 
   useEffect(() => {
@@ -52,7 +53,12 @@ const MarketplaceCheckoutPage = () => {
         if (order.payment_status === 'PAID') {
           setOrderResult({ ...order, order_id: order.order_id || pendingOrder.order_id });
           setPendingOrder(null);
+          clearCart();
           toast.success('Seller confirmed the payment');
+        } else if (order.payment_status === 'FAILED') {
+          setPaymentFailed(true);
+          setPendingOrder(null);
+          toast.error('The M-Pesa payment was not completed. You can try checkout again.');
         }
       } catch {
         // Keep the payment instructions on screen.
@@ -63,7 +69,7 @@ const MarketplaceCheckoutPage = () => {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [pendingOrder, orderResult]);
+  }, [pendingOrder, orderResult, clearCart]);
 
   if (!isAuthenticated) {
     return <Navigate to="/shop/register" replace state={{ from: '/shop/checkout' }} />;
@@ -107,10 +113,19 @@ const MarketplaceCheckoutPage = () => {
         items: items.map((item) => ({ product_id: item.id, quantity: item.quantity })),
       }, { timeout: 45000 });
 
-      clearCart();
+      if (data.collection_mode !== 'daraja') clearCart();
       setPendingOrder(data);
+      setPaymentFailed(false);
       setStatus('');
-      toast.success('Pay with the M-Pesa steps below');
+      if (data.request_status_uncertain) {
+        toast.error('Payment status is unclear. Check your phone and contact the shop before retrying.');
+      } else {
+        toast.success(
+          data.collection_mode === 'daraja'
+            ? 'M-Pesa prompt sent to your phone'
+            : 'Follow the M-Pesa steps below'
+        );
+      }
     } catch (error) {
       toast.error(shortErr(error));
       setStatus('');
@@ -121,6 +136,7 @@ const MarketplaceCheckoutPage = () => {
 
   if (pendingOrder) {
     const steps = pendingOrder.payment_instructions?.steps || [];
+    const usesStk = pendingOrder.collection_mode === 'daraja';
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4 py-8">
         <Seo title="Pay with M-Pesa | DukaMall" path="/shop/checkout" noIndex />
@@ -131,13 +147,25 @@ const MarketplaceCheckoutPage = () => {
           <p className="text-sm text-gray-500 mt-3">
             {pendingOrder.customer_message}
           </p>
-          <ol className="list-decimal pl-5 mt-4 space-y-2 text-sm text-gray-800">
-            {steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
+          {usesStk ? (
+            <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-800">
+              {pendingOrder.request_status_uncertain
+                ? 'Safaricom did not confirm whether it received the request. Check your phone and contact the shop before retrying.'
+                : `A payment prompt is being sent to ${form.customer_phone}. Enter your M-Pesa PIN on your phone.`}
+            </p>
+          ) : (
+            <ol className="list-decimal pl-5 mt-4 space-y-2 text-sm text-gray-800">
+              {steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+          )}
           <p className="text-xs text-gray-500 mt-4">
-            This page updates when the shop marks the order paid after the M-Pesa message arrives.
+            {usesStk && pendingOrder.request_status_uncertain
+              ? 'Payment status cannot be checked automatically yet. Contact the shop before retrying.'
+              : usesStk
+                ? 'This page updates automatically after Safaricom confirms the payment.'
+              : 'This page updates when the shop marks the order paid after the M-Pesa message arrives.'}
           </p>
           <Link to="/shop" className="mt-6 inline-flex w-full items-center justify-center px-4 py-2 rounded-md bg-orange-500 text-white font-semibold text-sm">
             Back to shop
@@ -238,6 +266,11 @@ const MarketplaceCheckoutPage = () => {
             {sellers.length > 1 && (
               <p className="checkout-alert">
                 One seller per checkout — remove other shops&apos; items.
+              </p>
+            )}
+            {paymentFailed && (
+              <p className="checkout-alert">
+                The M-Pesa request was not completed. Your cart is still here; you can review it and try again.
               </p>
             )}
 
@@ -349,7 +382,7 @@ const MarketplaceCheckoutPage = () => {
               className="checkout-pay"
             >
               <FaMobileAlt />
-              {loading ? 'Placing order...' : 'Show M-Pesa steps'}
+              {loading ? 'Starting M-Pesa payment...' : 'Send M-Pesa prompt'}
             </button>
           </aside>
         </div>

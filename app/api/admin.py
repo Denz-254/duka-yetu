@@ -84,9 +84,12 @@ def admin_overview(
         or 0
     )
     platform_commission = float(
-        market_paid.with_entities(
-            func.coalesce(func.sum(OnlineOrder.commission_amount), 0)
-        ).scalar()
+        db.query(func.coalesce(func.sum(OnlineOrder.commission_amount), 0))
+        .filter(
+            OnlineOrder.payment_status == "PAID",
+            OnlineOrder.commission_status == "OWED",
+        )
+        .scalar()
         or 0
     )
     now = datetime.utcnow()
@@ -159,6 +162,7 @@ def list_businesses(
             .filter(
                 OnlineOrder.business_id == business.id,
                 OnlineOrder.payment_status == "PAID",
+                OnlineOrder.commission_status == "OWED",
             )
             .scalar()
             or 0
@@ -298,6 +302,8 @@ def admin_orders(
             "customer_name": order.customer_name,
             "total_amount": float(order.total_amount),
             "commission_amount": float(order.commission_amount),
+            "commission_status": order.commission_status,
+            "business_payout": float(order.business_payout),
             "payment_status": order.payment_status,
             "fulfillment_status": order.fulfillment_status,
             "created_at": order.created_at,

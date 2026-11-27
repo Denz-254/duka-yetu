@@ -27,11 +27,17 @@ from app.services.kopokopo import (
     KopokopoError,
     fetch_payment,
     interpret_result,
-    kopokopo_ready,
-    request_stk,
     signature_is_valid,
 )
-from app.services.mpesa import parse_stk_callback, seller_payment_destination
+from app.services.mpesa import (
+    MpesaError,
+    initiate_stk_push,
+    mpesa_callback_url,
+    normalize_phone,
+    parse_stk_callback,
+    resolve_business_credentials,
+    seller_payment_destination,
+)
 from app.utils.receipt_generator import generate_receipt_html
 from app.api.sales import generate_receipt_number
 
@@ -43,13 +49,13 @@ def _money(value: Union[Decimal, float, int, str]) -> Decimal:
 
 
 def _callback_url() -> str:
-    base = (settings.MPESA_CALLBACK_BASE_URL or settings.API_BASE_URL or "").rstrip("/")
-    if not base:
+    try:
+        return mpesa_callback_url()
+    except MpesaError as exc:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Set MPESA_CALLBACK_BASE_URL (public URL) so Safaricom can reach the callback.",
-        )
-    return f"{base}/api/v1/payments/mpesa/callback"
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
 
 
 def _complete_sale_from_payment(
@@ -155,19 +161,31 @@ def mpesa_collection_mode(
     current_user: User = Depends(get_pos_user),
     _access: Business = Depends(require_feature("pos")),
 ):
-    """Tell the POS how this shop collects M-Pesa. Daraja is not involved."""
+    """Tell the POS whether this shop can send a direct Daraja STK push."""
     destination = seller_payment_destination(business.settings or {}, business.phone or "")
-    stk = kopokopo_ready()
+    payment_settings = (business.settings or {}).get("payment") or {}
+    try:
+        credentials = resolve_business_credentials(business.settings or {})
+        mpesa_callback_url()
+        stk = destination["mpesa_enabled"]
+        configuration_error = None if stk else "M-Pesa is turned off for this business."
+    except MpesaError as exc:
+        credentials = None
+        stk = False
+        configuration_error = str(exc)
     return {
         "account_type": destination["account_type"],
         "send_money_phone": destination["send_money_phone"],
         "shortcode": destination["shortcode"],
         "account_number": destination["account_number"],
-        "configured": destination["configured"] or stk,
+        "configured": destination["configured"],
         "stk_available": stk,
-        "collection_mode": "kopokopo" if stk else "manual",
-        "sandbox": (settings.KOPOKOPO_ENVIRONMENT or "").lower() != "production",
+        "collection_mode": "daraja" if stk else "manual",
+        "sandbox": credentials["environment"] != "production" if credentials else (
+            payment_settings.get("mpesa_environment", "sandbox") != "production"
+        ),
         "mpesa_enabled": destination["mpesa_enabled"],
+        "configuration_error": configuration_error,
     }
 
 
@@ -179,15 +197,14 @@ async def stk_push(
     business: Business = Depends(get_current_business),
     _access: Business = Depends(require_feature("pos")),
 ):
-    """Send a KopoKopo STK request. The sale is created only after KopoKopo confirms it."""
-    if not kopokopo_ready():
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "KopoKopo is not configured. Set KOPOKOPO_CLIENT_ID, "
-                "KOPOKOPO_CLIENT_SECRET, and KOPOKOPO_TILL_NUMBER."
-            ),
-        )
+    """Send a Daraja STK request to this business's own Paybill or Till."""
+    if not seller_payment_destination(business.settings or {}, business.phone or "")["mpesa_enabled"]:
+        raise HTTPException(status_code=400, detail="M-Pesa is turned off for this business.")
+    try:
+        credentials = resolve_business_credentials(business.settings or {})
+    except MpesaError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    callback_url = _callback_url()
 
     items_snapshot = []
     total = Decimal("0.00")
@@ -215,6 +232,14 @@ async def stk_push(
             "subtotal": str(subtotal),
         })
 
+    if total != total.to_integral_value():
+        raise HTTPException(
+            status_code=400,
+            detail="Daraja STK Push supports whole-KES amounts. Adjust the cart total before charging.",
+        )
+    if total < 1:
+        raise HTTPException(status_code=400, detail="M-Pesa STK amount must be at least KES 1.")
+
     payment = MpesaTransaction(
         business_id=business.id,
         user_id=current_user.id,
@@ -224,37 +249,49 @@ async def stk_push(
         description="POS Payment",
         status="PENDING",
         source="POS",
-        cart_snapshot={"items": items_snapshot},
+        cart_snapshot={"items": items_snapshot, "provider": "DARAJA"},
         callback_payload={},
     )
     db.add(payment)
-    db.flush()
-
-    first, _, last = (current_user.name or "Customer").partition(" ")
-    try:
-        location = await request_stk(
-            phone=payload.phone_number,
-            amount=total,
-            first_name=first or "Customer",
-            last_name=last or "Buyer",
-            reference=str(payment.id),
-        )
-    except KopokopoError as exc:
-        db.rollback()
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    payment.checkout_request_id = location.rstrip("/").split("/")[-1][:100]
-    payment.cart_snapshot = {"items": items_snapshot, "kopokopo_location": location}
     db.commit()
     db.refresh(payment)
 
-    sandbox = (settings.KOPOKOPO_ENVIRONMENT or "").lower() != "production"
-    message = (
-        "Sandbox accepted the request. No PIN prompt is sent to a real phone. "
-        "This screen will close the sale when KopoKopo marks it received."
-        if sandbox
-        else "Ask the customer to enter their M-Pesa PIN."
-    )
+    try:
+        result = await initiate_stk_push(
+            credentials=credentials,
+            phone_number=payload.phone_number,
+            amount=int(total),
+            account_reference=str(payment.id).replace("-", "")[:12],
+            transaction_desc="POS Payment",
+            callback_url=callback_url,
+        )
+    except MpesaError as exc:
+        payment.result_desc = str(exc)
+        uncertain = bool((exc.details or {}).get("payment_status_uncertain"))
+        if not uncertain:
+            payment.status = "FAILED"
+            payment.completed_at = datetime.utcnow()
+        db.commit()
+        if not uncertain:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return StkPushResponse(
+            payment_id=str(payment.id),
+            checkout_request_id=None,
+            merchant_request_id=None,
+            phone_number=payment.phone_number,
+            amount=payment.amount,
+            status=payment.status,
+            customer_message=str(exc),
+        )
+
+    payment.checkout_request_id = result.get("checkout_request_id")
+    payment.merchant_request_id = result.get("merchant_request_id")
+    payment.phone_number = result["phone_number"]
+    payment.result_desc = result.get("customer_message")
+    db.commit()
+    db.refresh(payment)
+
+    message = "M-Pesa prompt sent. Ask the customer to enter their PIN."
     return StkPushResponse(
         payment_id=str(payment.id),
         checkout_request_id=payment.checkout_request_id,
@@ -397,6 +434,25 @@ async def mpesa_callback(request: Request, db: Session = Depends(get_db)):
     payment.merchant_request_id = parsed.get("merchant_request_id") or payment.merchant_request_id
 
     if parsed.get("success"):
+        try:
+            callback_amount = _money(parsed.get("amount"))
+            callback_phone = normalize_phone(str(parsed.get("phone_number") or ""))
+            expected_phone = normalize_phone(payment.phone_number)
+        except (MpesaError, ValueError, ArithmeticError):
+            callback_amount = None
+            callback_phone = None
+            expected_phone = None
+        if (
+            callback_amount != _money(payment.amount)
+            or not parsed.get("mpesa_receipt_number")
+            or callback_phone != expected_phone
+        ):
+            payment.result_desc = (
+                "Payment callback details did not match the requested amount and phone. "
+                "Verify the transaction in Daraja before fulfilling it."
+            )
+            db.commit()
+            return {"ResultCode": 0, "ResultDesc": "Accepted"}
         if parsed.get("mpesa_receipt_number"):
             payment.mpesa_receipt_number = str(parsed["mpesa_receipt_number"])
         if parsed.get("phone_number"):
@@ -489,6 +545,7 @@ def _complete_marketplace_order(db: Session, payment: MpesaTransaction) -> Onlin
         product.stock_quantity -= qty
 
     order.payment_status = "PAID"
+    order.commission_status = "OWED" if order.commission_amount > 0 else "NOT_DUE"
     order.fulfillment_status = "PROCESSING"
     order.paid_at = datetime.utcnow()
     order.mpesa_receipt_number = payment.mpesa_receipt_number
@@ -515,16 +572,18 @@ def _complete_marketplace_order(db: Session, payment: MpesaTransaction) -> Onlin
         Notification(
             audience="SUPER_ADMIN",
             business_id=order.business_id,
-            title="Marketplace commission earned",
+            title="Marketplace commission outstanding",
             message=(
                 f"Order {order.order_number} from {business_name}: "
-                f"KES {order.total_amount} (commission KES {order.commission_amount})"
+                f"KES {order.total_amount} paid directly to the seller; "
+                f"commission owed KES {order.commission_amount}"
             ),
             type="COMMISSION",
             data={
                 "order_id": str(order.id),
                 "order_number": order.order_number,
                 "commission_amount": str(order.commission_amount),
+                "commission_status": order.commission_status,
                 "total_amount": str(order.total_amount),
             },
             is_read=0,

@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+import ipaddress
 import re
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
 
 from app.core.config import settings
 
@@ -18,6 +21,102 @@ class MpesaError(Exception):
     def __init__(self, message: str, details: Optional[Any] = None):
         super().__init__(message)
         self.details = details
+
+
+BUSINESS_DARAJA_SECRET_KEYS = (
+    "mpesa_consumer_key",
+    "mpesa_consumer_secret",
+    "mpesa_passkey",
+)
+
+
+def _business_credential_cipher() -> Fernet:
+    key = (settings.MPESA_CREDENTIALS_ENCRYPTION_KEY or "").strip()
+    if not key:
+        raise MpesaError(
+            "Business M-Pesa credential encryption is not configured. Contact support."
+        )
+    try:
+        return Fernet(key.encode("ascii"))
+    except (ValueError, UnicodeEncodeError) as exc:
+        raise MpesaError(
+            "Business M-Pesa credential encryption key is invalid. Contact support."
+        ) from exc
+
+
+def encrypt_business_credential(value: str) -> str:
+    """Encrypt a business Daraja secret before it is stored in settings."""
+    encrypted = _business_credential_cipher().encrypt(value.encode("utf-8")).decode("ascii")
+    return f"fernet:v1:{encrypted}"
+
+
+def decrypt_business_credential(value: str) -> str:
+    """Decrypt a business Daraja secret stored in settings."""
+    prefix = "fernet:v1:"
+    if not value.startswith(prefix):
+        raise MpesaError(
+            "Saved business M-Pesa credentials are not encrypted. Re-enter them in Payment Settings."
+        )
+    try:
+        return _business_credential_cipher().decrypt(value[len(prefix):].encode("ascii")).decode("utf-8")
+    except (InvalidToken, UnicodeEncodeError, UnicodeDecodeError) as exc:
+        raise MpesaError(
+            "Could not decrypt saved business M-Pesa credentials. Verify the encryption key."
+        ) from exc
+
+
+def resolve_business_credentials(business_settings: dict) -> dict:
+    """Resolve and decrypt Daraja credentials for one business."""
+    payment = (business_settings or {}).get("payment") or {}
+    account_type = str(payment.get("mpesa_account_type") or "").strip().lower()
+    shortcode = re.sub(r"\D", "", str(payment.get("mpesa_shortcode") or ""))
+    environment = str(payment.get("mpesa_environment") or "sandbox").strip().lower()
+    missing = [
+        name
+        for name, value in (
+            ("consumer key", payment.get("mpesa_consumer_key")),
+            ("consumer secret", payment.get("mpesa_consumer_secret")),
+            ("Lipa Na M-Pesa Online passkey", payment.get("mpesa_passkey")),
+            ("Paybill or Till shortcode", shortcode),
+        )
+        if not value
+    ]
+    if missing:
+        raise MpesaError(
+            "Complete the business Daraja setup in Payment Settings: " + ", ".join(missing) + "."
+        )
+    if account_type not in {"paybill", "till"}:
+        raise MpesaError("Daraja STK Push requires a Paybill or Till account.")
+    if not re.fullmatch(r"\d{5,8}", shortcode):
+        raise MpesaError("Enter a valid 5 to 8 digit Paybill or Till shortcode.")
+    if environment not in {"sandbox", "production"}:
+        raise MpesaError("Daraja environment must be sandbox or production.")
+
+    return {
+        "consumer_key": decrypt_business_credential(payment["mpesa_consumer_key"]),
+        "consumer_secret": decrypt_business_credential(payment["mpesa_consumer_secret"]),
+        "passkey": decrypt_business_credential(payment["mpesa_passkey"]),
+        "shortcode": shortcode,
+        "account_type": account_type,
+        "environment": environment,
+    }
+
+
+def mpesa_callback_url() -> str:
+    """Return a public HTTPS callback base URL suitable for Safaricom."""
+    base = (settings.MPESA_CALLBACK_BASE_URL or settings.API_BASE_URL or "").strip().rstrip("/")
+    parsed = urlparse(base)
+    hostname = parsed.hostname or ""
+    try:
+        address = ipaddress.ip_address(hostname)
+        is_public_host = address.is_global
+    except ValueError:
+        is_public_host = bool(hostname and "." in hostname and not hostname.endswith(".local"))
+    if parsed.scheme != "https" or not parsed.netloc or not is_public_host:
+        raise MpesaError(
+            "Set MPESA_CALLBACK_BASE_URL to the application's public HTTPS URL so Safaricom can reach payment callbacks."
+        )
+    return f"{base}/api/v1/payments/mpesa/callback"
 
 
 def normalize_phone(phone: str) -> str:
@@ -52,9 +151,8 @@ def seller_payment_destination(business_settings: dict, business_phone: str = ""
     """
     Where a shop's customers send money.
 
-    Sellers never supply Daraja keys. They only choose a Paybill, a Till,
-    or a Send Money phone. The shop confirms payment after the M-Pesa
-    message arrives.
+    This is also the safe manual-payment fallback when a shop has not enabled
+    Daraja STK Push.
     """
     payment = (business_settings or {}).get("payment") or {}
     account_type = str(payment.get("mpesa_account_type") or "paybill").strip().lower()
@@ -195,8 +293,11 @@ def _base_url(environment: str) -> str:
 
 async def get_access_token(consumer_key: str, consumer_secret: str, environment: str) -> str:
     url = f"{_base_url(environment)}/oauth/v1/generate?grant_type=client_credentials"
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.get(url, auth=(consumer_key, consumer_secret))
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            response = await client.get(url, auth=(consumer_key, consumer_secret))
+    except httpx.RequestError as exc:
+        raise MpesaError("Could not connect to Safaricom Daraja.") from exc
     if response.status_code != 200:
         raise MpesaError("Failed to authenticate with Safaricom Daraja", response.text)
     token = response.json().get("access_token")
@@ -224,7 +325,8 @@ async def initiate_stk_push(
         raise MpesaError("Amount must be at least KES 1")
 
     phone = normalize_phone(phone_number)
-    timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    nairobi_time = datetime.now(timezone(timedelta(hours=3)))
+    timestamp = nairobi_time.strftime("%Y%m%d%H%M%S")
     password = _password(credentials["shortcode"], credentials["passkey"], timestamp)
     transaction_type = (
         "CustomerBuyGoodsOnline"
@@ -255,13 +357,37 @@ async def initiate_stk_push(
     url = f"{_base_url(credentials['environment'])}/mpesa/stkpush/v1/processrequest"
     headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
-    async with httpx.AsyncClient(timeout=45.0) as client:
-        response = await client.post(url, json=payload, headers=headers)
+    try:
+        async with httpx.AsyncClient(timeout=45.0) as client:
+            response = await client.post(url, json=payload, headers=headers)
+    except httpx.RequestError as exc:
+        raise MpesaError(
+            "The connection to Safaricom was interrupted while sending the request. "
+            "Check the customer's phone and Daraja before retrying.",
+            {"payment_status_uncertain": True},
+        ) from exc
 
-    data = response.json() if response.content else {}
+    try:
+        data = response.json() if response.content else {}
+    except ValueError as exc:
+        raise MpesaError(
+            "Safaricom returned an unreadable STK Push response.",
+            {"payment_status_uncertain": True, "response": response.text[:400]},
+        ) from exc
+    if not isinstance(data, dict):
+        raise MpesaError(
+            "Safaricom returned an unreadable STK Push response.",
+            {"payment_status_uncertain": True},
+        )
     if response.status_code != 200 or str(data.get("ResponseCode", "")) not in {"0", "00"}:
         message = data.get("errorMessage") or data.get("ResponseDescription") or "STK Push failed"
         raise MpesaError(message, data)
+    if not data.get("CheckoutRequestID"):
+        raise MpesaError(
+            "Safaricom accepted the request without a checkout reference. "
+            "Check the customer's phone and Daraja before retrying.",
+            {"payment_status_uncertain": True},
+        )
 
     return {
         "merchant_request_id": data.get("MerchantRequestID"),

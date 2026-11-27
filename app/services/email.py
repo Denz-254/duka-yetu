@@ -97,7 +97,8 @@ async def send_order_paid_emails(order, business) -> None:
       <p>Order <strong>{order_no}</strong> has been paid.</p>
       <p>Customer: {order.customer_name} · {order.customer_phone}</p>
       <table style="width:100%;border-collapse:collapse">{items_html}</table>
-      <p><strong>Total: KES {total}</strong> · Your payout: KES {order.business_payout}</p>
+      <p><strong>Total paid directly to your M-Pesa account: KES {total}</strong></p>
+      <p>Marketplace commission owed: KES {order.commission_amount}</p>
       <p>Please prepare the order for delivery.</p>
     </div>
     """
@@ -109,7 +110,8 @@ async def send_order_paid_emails(order, business) -> None:
         await send_email(
             platform,
             f"Marketplace order {order_no}",
-            f"<p>Order {order_no} paid. Commission KES {order.commission_amount}.</p>",
+            f"<p>Order {order_no} paid directly to the seller. "
+            f"Marketplace commission owed: KES {order.commission_amount}.</p>",
         )
 
 
