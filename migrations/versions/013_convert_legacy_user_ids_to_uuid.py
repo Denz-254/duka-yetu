@@ -67,6 +67,7 @@ def _user_references():
                     "column": column_name,
                     "nullable": column["nullable"],
                     "foreign_keys": matching_keys,
+                    "primary_key": inspector.get_pk_constraint(table),
                     "indexes": [
                         index
                         for index in inspector.get_indexes(table)
@@ -87,6 +88,16 @@ def upgrade() -> None:
         return
 
     references = _user_references()
+    primary_keys = {}
+    for reference in references:
+        primary_key = reference["primary_key"]
+        if reference["column"] in primary_key["constrained_columns"]:
+            primary_keys[reference["table"]] = primary_key
+    for table, primary_key in primary_keys.items():
+        if not primary_key["name"]:
+            raise RuntimeError(f"Cannot migrate unnamed primary key on {table}")
+        op.drop_constraint(primary_key["name"], table, type_="primary")
+
     op.add_column(
         "users",
         sa.Column(
@@ -142,6 +153,13 @@ def upgrade() -> None:
                 unique=index["unique"],
                 **index.get("dialect_options", {}),
             )
+
+    for table, primary_key in primary_keys.items():
+        op.create_primary_key(
+            primary_key["name"],
+            table,
+            primary_key["constrained_columns"],
+        )
 
     primary_key = inspector.get_pk_constraint("users")
     if primary_key["name"]:
@@ -219,6 +237,7 @@ def downgrade() -> None:
             {
                 "table": table,
                 "nullable": columns["user_id"]["nullable"],
+                "primary_key": inspector.get_pk_constraint(table),
                 "foreign_keys": foreign_keys,
                 "indexes": [
                     index
@@ -228,6 +247,15 @@ def downgrade() -> None:
                 ],
             }
         )
+
+    primary_keys = {}
+    for reference in references:
+        if "user_id" in reference["primary_key"]["constrained_columns"]:
+            primary_keys[reference["table"]] = reference["primary_key"]
+    for table, primary_key in primary_keys.items():
+        if not primary_key["name"]:
+            raise RuntimeError(f"Cannot restore unnamed primary key on {table}")
+        op.drop_constraint(primary_key["name"], table, type_="primary")
 
     for reference in references:
         table = reference["table"]
@@ -246,6 +274,13 @@ def downgrade() -> None:
                 unique=index["unique"],
                 **index.get("dialect_options", {}),
             )
+
+    for table, primary_key in primary_keys.items():
+        op.create_primary_key(
+            primary_key["name"],
+            table,
+            primary_key["constrained_columns"],
+        )
 
     primary_key = inspector.get_pk_constraint("users")
     if primary_key["name"]:
