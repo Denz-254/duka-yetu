@@ -33,6 +33,7 @@ const PaymentSettingsPage = () => {
   const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem(unlockKey) === '1');
   const [password, setPassword] = useState('');
   const [verifying, setVerifying] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!unlocked) return;
@@ -63,6 +64,21 @@ const PaymentSettingsPage = () => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (settings.mpesa_enabled) {
+      if (settings.mpesa_account_type === 'send_money' && !settings.mpesa_send_money_phone.trim()) {
+        toast.error('Enter the M-Pesa phone number that should receive Send Money');
+        return;
+      }
+      if (
+        settings.mpesa_account_type !== 'send_money'
+        && !/^\d{5,8}$/.test(settings.mpesa_shortcode.trim())
+      ) {
+        toast.error(`Enter a ${settings.mpesa_account_type === 'till' ? 'Till' : 'Paybill'} number with 5 to 8 digits`);
+        return;
+      }
+    }
+
+    setSaving(true);
     try {
       const payload = {
         cash_enabled: settings.cash_enabled,
@@ -93,7 +109,19 @@ const PaymentSettingsPage = () => {
       }));
       toast.success('Payment settings saved successfully');
     } catch (error) {
-      toast.error(error.response?.data?.detail || 'Failed to save payment settings');
+      const detail = error.response?.data?.detail;
+      const detailMessage = typeof detail === 'string'
+        ? detail
+        : Array.isArray(detail)
+          ? detail.map((item) => item?.msg).filter(Boolean).join('. ')
+          : detail?.message;
+      const message = detailMessage
+        || (error.response
+          ? `Failed to save payment settings (HTTP ${error.response.status})`
+          : 'Unable to reach the server. Check your connection and try again.');
+      toast.error(message);
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -156,7 +184,7 @@ const PaymentSettingsPage = () => {
       </div>
 
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6">
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <form onSubmit={handleSubmit} noValidate className="space-y-6">
           <div>
             <h3 className="font-semibold text-gray-800 mb-4">Payment Methods</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -291,6 +319,9 @@ const PaymentSettingsPage = () => {
                       <p className="text-xs text-gray-600 mt-1">
                         Enter the Consumer Key, Consumer Secret, and Lipa Na M-Pesa Online Passkey issued for this shortcode. Leave a field blank to keep its saved value.
                       </p>
+                      <p className="text-xs text-gray-600 mt-1">
+                        The server must have a stable MPESA_CREDENTIALS_ENCRYPTION_KEY configured to save these credentials. If it is missing, contact your administrator.
+                      </p>
                     </div>
                     {[
                       ['mpesa_consumer_key', 'Consumer Key', 'mpesa_consumer_key_set'],
@@ -360,8 +391,8 @@ const PaymentSettingsPage = () => {
           </div>
 
           <div className="flex justify-end pt-4 border-t border-gray-100">
-            <button type="submit" className="btn-primary flex items-center gap-2">
-              <FaSave /> Save Payment Settings
+            <button type="submit" disabled={saving} className="btn-primary flex items-center gap-2">
+              <FaSave /> {saving ? 'Saving…' : 'Save Payment Settings'}
             </button>
           </div>
         </form>
