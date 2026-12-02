@@ -28,6 +28,7 @@ from app.services.mpesa import (
     MpesaError,
     initiate_stk_push,
     mpesa_callback_url,
+    platform_mpesa_configured,
     resolve_platform_credentials,
 )
 
@@ -139,7 +140,7 @@ async def get_subscription(
                 "yearly": settings.PLAN_ENTERPRISE_YEARLY_KES,
             },
         },
-        "mpesa_billing_enabled": bool(settings.MPESA_CONSUMER_KEY and settings.MPESA_PASSKEY),
+        "mpesa_billing_enabled": platform_mpesa_configured(),
     }
 
 

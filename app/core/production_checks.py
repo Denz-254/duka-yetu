@@ -30,17 +30,18 @@ def log_production_readiness() -> None:
             "MPESA_CREDENTIALS_ENCRYPTION_KEY is empty — businesses cannot save Daraja credentials"
         )
 
-    platform_mpesa = bool(
-        (settings.MPESA_CONSUMER_KEY or "").strip() and (settings.MPESA_PASSKEY or "").strip()
-    )
-    if platform_mpesa:
+    from app.services.mpesa import platform_mpesa_configured
+
+    if platform_mpesa_configured():
         try:
             mpesa_callback_url()
         except MpesaError as exc:
             issues.append(f"M-Pesa callbacks: {exc}")
 
-        if (settings.MPESA_ENVIRONMENT or "").strip().lower() != "production":
-            issues.append("MPESA_ENVIRONMENT is not production while platform keys are set")
+        if (settings.PLATFORM_MPESA_ENVIRONMENT or "").strip().lower() != "production":
+            issues.append(
+                "PLATFORM_MPESA_ENVIRONMENT is not production while platform billing keys are set"
+            )
 
     cors = settings.CORS_ORIGINS or []
     if "*" in cors:

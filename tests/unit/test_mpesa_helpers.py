@@ -77,10 +77,11 @@ def test_unconfigured_till_cannot_collect():
 
 
 def test_platform_credentials_stay_in_environment(monkeypatch):
-    monkeypatch.setattr(settings, "MPESA_CONSUMER_KEY", "platform-key")
-    monkeypatch.setattr(settings, "MPESA_CONSUMER_SECRET", "platform-secret")
-    monkeypatch.setattr(settings, "MPESA_PASSKEY", "platform-passkey")
-    monkeypatch.setattr(settings, "MPESA_SHORTCODE", "174379")
+    monkeypatch.setattr(settings, "PLATFORM_MPESA_CONSUMER_KEY", "platform-key")
+    monkeypatch.setattr(settings, "PLATFORM_MPESA_CONSUMER_SECRET", "platform-secret")
+    monkeypatch.setattr(settings, "PLATFORM_MPESA_PASSKEY", "platform-passkey")
+    monkeypatch.setattr(settings, "PLATFORM_MPESA_SHORTCODE", "174379")
+    monkeypatch.setattr(settings, "PLATFORM_MPESA_ENVIRONMENT", "sandbox")
 
     credentials = resolve_platform_credentials()
     assert credentials["consumer_key"] == "platform-key"

@@ -11,6 +11,7 @@ from app.core.database import init_db, engine, SessionLocal
 from app.api import auth, products, sales, dashboard, upload, subscription, resources, payments, admin, marketplace, orders, reports, shifts
 from app.core.bootstrap import ensure_schema_patches, ensure_super_admin
 from app.core.production_checks import log_production_readiness
+from app.services.mpesa import platform_mpesa_configured
 from app.core.dependencies import require_feature
 from app.domains.users.routes import router as users_router
 from app.models.mpesa_transaction import MpesaTransaction  # noqa: F401 — register model
@@ -43,10 +44,11 @@ async def lifespan(app: FastAPI):
     else:
         print("⚠️ Cloudinary not configured - uploads disabled")
 
-    if settings.MPESA_ENVIRONMENT == "sandbox":
-        print("📱 M-Pesa mode: sandbox")
+    platform_env = (settings.PLATFORM_MPESA_ENVIRONMENT or "sandbox").lower()
+    if platform_mpesa_configured():
+        print(f"📱 Platform M-Pesa billing: {platform_env} (shop STK uses each Payment Settings)")
     else:
-        print("📱 M-Pesa mode: production")
+        print("📱 Platform M-Pesa billing: not configured (shop STK uses Payment Settings only)")
 
     log_production_readiness()
 

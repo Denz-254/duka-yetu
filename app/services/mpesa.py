@@ -274,12 +274,22 @@ def stk_account_reference(
     return ref or "DukaYetu"
 
 
+def platform_mpesa_configured() -> bool:
+    """True when platform billing STK (subscriptions / featured fees) can run."""
+    return bool(
+        (settings.PLATFORM_MPESA_CONSUMER_KEY or "").strip()
+        and (settings.PLATFORM_MPESA_CONSUMER_SECRET or "").strip()
+        and (settings.PLATFORM_MPESA_PASSKEY or "").strip()
+        and (settings.PLATFORM_MPESA_SHORTCODE or "").strip()
+    )
+
+
 def resolve_platform_credentials() -> dict:
-    """Platform owner M-Pesa credentials (subscription billing)."""
-    consumer_key = (settings.MPESA_CONSUMER_KEY or "").strip()
-    consumer_secret = (settings.MPESA_CONSUMER_SECRET or "").strip()
-    passkey = (settings.MPESA_PASSKEY or "").strip()
-    shortcode = (settings.MPESA_SHORTCODE or "").strip()
+    """Duka Yetu platform Daraja credentials (subscription / featured fees only)."""
+    consumer_key = (settings.PLATFORM_MPESA_CONSUMER_KEY or "").strip()
+    consumer_secret = (settings.PLATFORM_MPESA_CONSUMER_SECRET or "").strip()
+    passkey = (settings.PLATFORM_MPESA_PASSKEY or "").strip()
+    shortcode = re.sub(r"\D", "", str(settings.PLATFORM_MPESA_SHORTCODE or ""))
     missing = [
         name
         for name, value in [
@@ -292,17 +302,23 @@ def resolve_platform_credentials() -> dict:
     ]
     if missing:
         raise MpesaError(
-            "Platform M-Pesa is not configured. Set "
+            "Platform M-Pesa is not configured. Set PLATFORM_MPESA_* "
+            "(or legacy MPESA_* env vars) for: "
             + ", ".join(missing)
-            + " in the backend environment."
+            + ". Shop sales use Payment Settings, not these variables."
         )
+    if not re.fullmatch(r"\d{5,8}", shortcode):
+        raise MpesaError("PLATFORM_MPESA_SHORTCODE must be a 5 to 8 digit paybill number.")
+    environment = str(settings.PLATFORM_MPESA_ENVIRONMENT or "sandbox").strip().lower()
+    if environment not in {"sandbox", "production"}:
+        raise MpesaError("PLATFORM_MPESA_ENVIRONMENT must be sandbox or production.")
     return {
         "consumer_key": consumer_key,
         "consumer_secret": consumer_secret,
         "passkey": passkey,
         "shortcode": shortcode,
         "account_type": "paybill",
-        "environment": settings.MPESA_ENVIRONMENT,
+        "environment": environment,
     }
 
 

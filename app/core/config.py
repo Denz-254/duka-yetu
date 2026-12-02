@@ -3,7 +3,7 @@
 import json
 from typing import Optional, List
 from pydantic_settings import BaseSettings
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import AliasChoices, ConfigDict, Field, field_validator
 
 class Settings(BaseSettings):
     """Application settings."""
@@ -84,14 +84,31 @@ class Settings(BaseSettings):
     # Public HTTPS API base Safaricom can reach for STK callbacks
     API_BASE_URL: str = Field(default="http://localhost:8001")
     MPESA_CALLBACK_BASE_URL: str = Field(default="")
-
-    # Platform-level Daraja credentials (sandbox defaults / fallback)
-    MPESA_ENVIRONMENT: str = Field(default="sandbox")  # sandbox | production
-    MPESA_CONSUMER_KEY: str = Field(default="")
-    MPESA_CONSUMER_SECRET: str = Field(default="")
-    MPESA_PASSKEY: str = Field(default="")
-    MPESA_SHORTCODE: str = Field(default="174379")
+    # Encrypt each shop's Daraja secrets in Payment Settings (shared across all tenants)
     MPESA_CREDENTIALS_ENCRYPTION_KEY: str = Field(default="")
+
+    # Platform-only Daraja (subscription + featured-product fees to Duka Yetu).
+    # Shop POS / marketplace STK always uses each business's Payment Settings shortcode + keys.
+    PLATFORM_MPESA_ENVIRONMENT: str = Field(
+        default="sandbox",
+        validation_alias=AliasChoices("PLATFORM_MPESA_ENVIRONMENT", "MPESA_ENVIRONMENT"),
+    )
+    PLATFORM_MPESA_CONSUMER_KEY: str = Field(
+        default="",
+        validation_alias=AliasChoices("PLATFORM_MPESA_CONSUMER_KEY", "MPESA_CONSUMER_KEY"),
+    )
+    PLATFORM_MPESA_CONSUMER_SECRET: str = Field(
+        default="",
+        validation_alias=AliasChoices("PLATFORM_MPESA_CONSUMER_SECRET", "MPESA_CONSUMER_SECRET"),
+    )
+    PLATFORM_MPESA_PASSKEY: str = Field(
+        default="",
+        validation_alias=AliasChoices("PLATFORM_MPESA_PASSKEY", "MPESA_PASSKEY"),
+    )
+    PLATFORM_MPESA_SHORTCODE: str = Field(
+        default="",
+        validation_alias=AliasChoices("PLATFORM_MPESA_SHORTCODE", "MPESA_SHORTCODE"),
+    )
 
     # Legacy KopoKopo settings used only to poll previously-started payments.
     KOPOKOPO_ENVIRONMENT: str = Field(default="sandbox")  # sandbox | production

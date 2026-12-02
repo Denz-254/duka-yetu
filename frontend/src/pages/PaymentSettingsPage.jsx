@@ -243,7 +243,7 @@ const PaymentSettingsPage = () => {
             <div className="border-t border-gray-100 pt-4">
               <h3 className="font-semibold text-gray-800 mb-2">How customers pay you</h3>
               <p className="text-sm text-gray-500 mb-4">
-                Daraja STK prompts send customer payments directly to your Paybill or Till. Your Daraja credentials are encrypted before storage and are never shown again after saving. Platform subscription and featured-product payments remain separate.
+                STK prompts use the Paybill/Till and Daraja credentials you enter here (not the server environment). Money goes to your number. Subscription and featured-product fees use the platform paybill configured on the server only.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
