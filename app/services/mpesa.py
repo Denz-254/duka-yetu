@@ -253,6 +253,26 @@ def build_payment_instructions(destination: dict, amount, reference: str) -> dic
     }
 
 
+def stk_account_reference(
+    credentials: dict,
+    payment_settings: Optional[dict],
+    fallback: str,
+) -> str:
+    """
+    AccountReference sent to Daraja (max 12 chars).
+
+    Paybill merchants usually need their account number here; Till can use any short ref.
+    """
+    payment_settings = payment_settings or {}
+    account_type = str(credentials.get("account_type") or "").strip().lower()
+    if account_type == "paybill":
+        ref = str(payment_settings.get("mpesa_account_number") or fallback or "DUKA")
+    else:
+        ref = str(fallback or "DUKA")
+    ref = re.sub(r"\s+", "", ref)[:12]
+    return ref or "DukaYetu"
+
+
 def resolve_platform_credentials() -> dict:
     """Platform owner M-Pesa credentials (subscription billing)."""
     consumer_key = (settings.MPESA_CONSUMER_KEY or "").strip()

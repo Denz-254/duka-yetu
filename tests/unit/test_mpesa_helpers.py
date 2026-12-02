@@ -17,6 +17,7 @@ from app.services.mpesa import (
     resolve_business_credentials,
     resolve_platform_credentials,
     seller_payment_destination,
+    stk_account_reference,
 )
 
 
@@ -195,6 +196,15 @@ def test_business_stk_uses_its_own_paybill_and_till(monkeypatch):
         assert request["BusinessShortCode"] == "400200"
         assert request["PartyB"] == "400200"
         assert request["TransactionType"] == transaction_type
+
+
+def test_stk_account_reference_uses_paybill_account_number():
+    credentials = {"account_type": "paybill"}
+    ref = stk_account_reference(credentials, {"mpesa_account_number": "SHOP-001"}, "fallback")
+    assert ref == "SHOP-001"
+
+    till_ref = stk_account_reference({"account_type": "till"}, {"mpesa_account_number": "SHOP"}, "ORDER9")
+    assert till_ref == "ORDER9"
 
 
 def test_mpesa_callback_requires_public_https_url(monkeypatch):

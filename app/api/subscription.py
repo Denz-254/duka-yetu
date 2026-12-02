@@ -24,12 +24,16 @@ from app.schemas.subscription import (
     MpesaPaymentStatusResponse,
     PortalResponse,
 )
-from app.services.mpesa import MpesaError, initiate_stk_push, resolve_platform_credentials
+from app.services.mpesa import (
+    MpesaError,
+    initiate_stk_push,
+    mpesa_callback_url,
+    resolve_platform_credentials,
+)
 
 router = APIRouter()
 
 stripe.api_key = settings.STRIPE_SECRET_KEY
-stripe.api_version = "2026-06-24.dahlia"
 
 PLAN_PRICES_KES = {
     ("BASIC", "monthly"): lambda: settings.PLAN_BASIC_MONTHLY_KES,
@@ -56,13 +60,10 @@ def _plan_kes(plan: str, cycle: str) -> int:
 
 
 def _callback_url() -> str:
-    base = (settings.MPESA_CALLBACK_BASE_URL or settings.API_BASE_URL or "").rstrip("/")
-    if not base:
-        raise HTTPException(
-            status_code=503,
-            detail="Set MPESA_CALLBACK_BASE_URL so Safaricom can confirm subscription payments.",
-        )
-    return f"{base}/api/v1/payments/mpesa/callback"
+    try:
+        return mpesa_callback_url()
+    except MpesaError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
 
 
 def _activate_subscription(db: Session, business: Business, plan: str, cycle: str) -> None:

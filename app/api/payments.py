@@ -37,6 +37,7 @@ from app.services.mpesa import (
     parse_stk_callback,
     resolve_business_credentials,
     seller_payment_destination,
+    stk_account_reference,
 )
 from app.utils.receipt_generator import generate_receipt_html
 from app.api.sales import generate_receipt_number
@@ -257,11 +258,16 @@ async def stk_push(
     db.refresh(payment)
 
     try:
+        payment_settings = (business.settings or {}).get("payment") or {}
         result = await initiate_stk_push(
             credentials=credentials,
             phone_number=payload.phone_number,
             amount=int(total),
-            account_reference=str(payment.id).replace("-", "")[:12],
+            account_reference=stk_account_reference(
+                credentials,
+                payment_settings,
+                str(payment.id).replace("-", ""),
+            ),
             transaction_desc="POS Payment",
             callback_url=callback_url,
         )
@@ -447,10 +453,18 @@ async def mpesa_callback(request: Request, db: Session = Depends(get_db)):
             or not parsed.get("mpesa_receipt_number")
             or callback_phone != expected_phone
         ):
+            payment.status = "FAILED"
+            payment.completed_at = datetime.utcnow()
             payment.result_desc = (
                 "Payment callback details did not match the requested amount and phone. "
                 "Verify the transaction in Daraja before fulfilling it."
             )
+            if payment.source == "MARKETPLACE":
+                order_id = (payment.cart_snapshot or {}).get("order_id")
+                if order_id:
+                    order = db.query(OnlineOrder).filter(OnlineOrder.id == order_id).first()
+                    if order and order.payment_status == "PENDING":
+                        order.payment_status = "FAILED"
             db.commit()
             return {"ResultCode": 0, "ResultDesc": "Accepted"}
         if parsed.get("mpesa_receipt_number"):

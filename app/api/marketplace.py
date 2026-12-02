@@ -29,6 +29,7 @@ from app.services.mpesa import (
     mpesa_callback_url,
     resolve_business_credentials,
     seller_payment_destination,
+    stk_account_reference,
 )
 
 router = APIRouter()
@@ -395,7 +396,11 @@ async def marketplace_checkout(payload: MarketplaceCheckoutRequest, db: Session 
                 credentials=credentials,
                 phone_number=payload.customer_phone,
                 amount=int(total),
-                account_reference=order.order_number.replace("-", "")[:12],
+                account_reference=stk_account_reference(
+                    credentials,
+                    payment_settings,
+                    order.order_number.replace("-", ""),
+                ),
                 transaction_desc="Marketplace order",
                 callback_url=callback_url,
             )

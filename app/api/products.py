@@ -25,7 +25,12 @@ from app.schemas.product import (
     ProductResponse,
     ProductListResponse,
 )
-from app.services.mpesa import MpesaError, initiate_stk_push, resolve_platform_credentials
+from app.services.mpesa import (
+    MpesaError,
+    initiate_stk_push,
+    mpesa_callback_url,
+    resolve_platform_credentials,
+)
 
 router = APIRouter()
 
@@ -263,9 +268,10 @@ async def feature_product(
     db.commit()
     db.refresh(payment)
 
-    base = (settings.MPESA_CALLBACK_BASE_URL or settings.API_BASE_URL or "").rstrip("/")
-    if not base:
-        raise HTTPException(status_code=500, detail="MPESA_CALLBACK_BASE_URL is not configured")
+    try:
+        callback_url = mpesa_callback_url()
+    except MpesaError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     try:
         result = await initiate_stk_push(
@@ -274,7 +280,7 @@ async def feature_product(
             amount=fee,
             account_reference=payment.account_reference,
             transaction_desc="Feature Product",
-            callback_url=f"{base}/api/v1/payments/mpesa/callback",
+            callback_url=callback_url,
         )
     except MpesaError as exc:
         payment.status = "FAILED"
