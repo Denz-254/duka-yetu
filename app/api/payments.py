@@ -414,9 +414,10 @@ async def kopokopo_callback(request: Request, db: Session = Depends(get_db)):
     return {"status": "accepted"}
 
 
-@router.post("/mpesa/callback")
-async def mpesa_callback(request: Request, db: Session = Depends(get_db)):
-    """Public Safaricom callback endpoint (no JWT)."""
+@router.post("/stk/callback")
+@router.post("/mpesa/callback", include_in_schema=False)
+async def daraja_stk_callback(request: Request, db: Session = Depends(get_db)):
+    """Public Safaricom Daraja STK callback (no JWT)."""
     body = await request.json()
     parsed = parse_stk_callback(body)
 

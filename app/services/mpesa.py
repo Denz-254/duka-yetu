@@ -116,7 +116,8 @@ def mpesa_callback_url() -> str:
         raise MpesaError(
             "Set MPESA_CALLBACK_BASE_URL to the application's public HTTPS URL so Safaricom can reach payment callbacks."
         )
-    return f"{base}/api/v1/payments/mpesa/callback"
+    # Safaricom Go Live rejects callback URLs that contain "mpesa" in the path.
+    return f"{base}/api/v1/payments/stk/callback"
 
 
 def normalize_phone(phone: str) -> str:

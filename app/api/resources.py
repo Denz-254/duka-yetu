@@ -60,7 +60,7 @@ def _update(db: Session, record, payload):
 def list_categories(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-    _access: Business = Depends(require_feature("inventory")),
+    _access: Business = Depends(require_feature("products")),
 ):
     from app.models.product import Product
 
@@ -89,7 +89,7 @@ def create_category(
     payload: CategoryCreate,
     db: Session = Depends(get_db),
     user: User = Depends(require_owner),
-    _access: Business = Depends(require_feature("inventory")),
+    _access: Business = Depends(require_feature("products")),
 ):
     return _create(db, Category, payload, user.business_id)
 
@@ -100,7 +100,7 @@ def update_category(
     payload: CategoryUpdate,
     db: Session = Depends(get_db),
     user: User = Depends(require_owner),
-    _access: Business = Depends(require_feature("inventory")),
+    _access: Business = Depends(require_feature("products")),
 ):
     return _update(db, _get(db, Category, record_id, user.business_id), payload)
 
@@ -110,7 +110,7 @@ def delete_category(
     record_id: UUID,
     db: Session = Depends(get_db),
     user: User = Depends(require_owner),
-    _access: Business = Depends(require_feature("inventory")),
+    _access: Business = Depends(require_feature("products")),
 ):
     record = _get(db, Category, record_id, user.business_id)
     record.is_active = False

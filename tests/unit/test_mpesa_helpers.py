@@ -188,7 +188,7 @@ def test_business_stk_uses_its_own_paybill_and_till(monkeypatch):
                 amount=100,
                 account_reference="ORDER123",
                 transaction_desc="Checkout",
-                callback_url="https://api.example.com/api/v1/payments/mpesa/callback",
+                callback_url="https://api.example.com/api/v1/payments/stk/callback",
             )
         )
         assert result["checkout_request_id"] == "checkout-1"
@@ -215,7 +215,7 @@ def test_mpesa_callback_requires_public_https_url(monkeypatch):
         mpesa_callback_url()
 
     monkeypatch.setattr(settings, "MPESA_CALLBACK_BASE_URL", "https://api.example.com")
-    assert mpesa_callback_url() == "https://api.example.com/api/v1/payments/mpesa/callback"
+    assert mpesa_callback_url() == "https://api.example.com/api/v1/payments/stk/callback"
 
 
 def test_parse_stk_callback_success():
