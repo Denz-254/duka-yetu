@@ -146,24 +146,24 @@ def require_feature(feature: str):
 
     return dependency
 
+POS_SALES_ROLES = frozenset({"CASHIER", "MANAGER", "ADMIN", "OWNER"})
+
+
 async def get_cashier_user(
     current_user: User = Depends(get_current_user),
 ) -> User:
-    """Only cashiers can operate the POS and create sales."""
+    """Staff who can operate the POS and create sales (including M-Pesa STK)."""
     return await get_pos_user(current_user)
 
 
 async def get_pos_user(
     current_user: User = Depends(get_current_user),
 ) -> User:
-    """
-    Require CASHIER role for POS sales.
-    Owners manage inventory/settings; cashiers sell.
-    """
-    if current_user.role != "CASHIER":
+    """Cashiers and other till roles can sell and send STK Push; owners use Settings for billing."""
+    if current_user.role not in POS_SALES_ROLES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only cashiers can make sales on the POS",
+            detail="Only cashier or till staff accounts can use the POS and send M-Pesa prompts.",
         )
     return current_user
 

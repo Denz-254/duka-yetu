@@ -165,12 +165,13 @@ const POSPage = () => {
   ];
   const mpesaGuide = mpesaSteps(mpesaMode, formatCurrency(total));
 
-  if (user && user.role !== 'CASHIER') {
+  const posRoles = new Set(['CASHIER', 'MANAGER', 'ADMIN', 'OWNER']);
+  if (user && !posRoles.has(user.role)) {
     return (
       <div className="bg-white rounded-xl border border-amber-100 p-8 text-center">
-        <h1 className="text-xl font-bold text-gray-800">Cashiers only</h1>
+        <h1 className="text-xl font-bold text-gray-800">POS access required</h1>
         <p className="text-gray-500 mt-2">
-          Owners manage products and settings. Only cashier accounts can make sales on the POS.
+          Log in with a cashier or till staff account to sell and send M-Pesa STK prompts.
         </p>
       </div>
     );

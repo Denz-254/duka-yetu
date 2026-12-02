@@ -52,10 +52,12 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
     if (isMobile) toggleSidebar();
   };
 
+  const posRoles = new Set(['CASHIER', 'MANAGER', 'ADMIN', 'OWNER']);
+
   const navItems = [
     { path: '/dashboard', icon: FaHome, label: 'Dashboard', feature: 'basic_reports' },
-    { path: '/pos', icon: FaShoppingCart, label: 'POS', feature: 'pos', cashierOnly: true },
-    { path: '/shifts', icon: FaClock, label: 'Shifts', feature: 'pos' },
+    { path: '/pos', icon: FaShoppingCart, label: 'POS', feature: 'pos', posOnly: true },
+    { path: '/shifts', icon: FaClock, label: 'Shifts', feature: 'pos', posOnly: true },
     { path: '/orders', icon: FaClipboardList, label: 'Online Orders', feature: 'pos' },
   ];
 
@@ -85,7 +87,7 @@ const Sidebar = ({ isOpen, toggleSidebar }) => {
   const isActive = (path) => location.pathname === path;
   const canAccess = (item) => {
     if (item.ownerOnly && user?.role !== 'OWNER') return false;
-    if (item.cashierOnly && user?.role !== 'CASHIER') return false;
+    if (item.posOnly && !posRoles.has(user?.role)) return false;
     return !item.feature || (subscriptionActive && features.includes(item.feature));
   };
   const isInventoryActive = () => inventoryItems.some(({ path }) => location.pathname === path);

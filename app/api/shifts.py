@@ -11,7 +11,13 @@ from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.dependencies import get_current_business, get_current_user, get_pos_user, require_owner
+from app.core.dependencies import (
+    POS_SALES_ROLES,
+    get_current_business,
+    get_current_user,
+    get_pos_user,
+    require_owner,
+)
 from app.models.business import Business
 from app.models.cashier_shift import CashierShift
 from app.models.sale import Sale
@@ -154,7 +160,7 @@ def get_current_shift(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if current_user.role != "CASHIER":
+    if current_user.role not in POS_SALES_ROLES:
         return None
     shift = _open_shift(db, current_user)
     if not shift:
