@@ -84,6 +84,8 @@ class Settings(BaseSettings):
     # Public HTTPS API base Safaricom can reach for STK callbacks
     API_BASE_URL: str = Field(default="http://localhost:8001")
     MPESA_CALLBACK_BASE_URL: str = Field(default="")
+    # Daraja portal Store / Head Office number (BusinessShortCode + password for Till STK in production)
+    MPESA_STORE_NUMBER: str = Field(default="")
     # Encrypt each shop's Daraja secrets in Payment Settings (shared across all tenants)
     MPESA_CREDENTIALS_ENCRYPTION_KEY: str = Field(default="")
 

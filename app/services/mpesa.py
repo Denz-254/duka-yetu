@@ -92,11 +92,27 @@ def resolve_business_credentials(business_settings: dict) -> dict:
     if environment not in {"sandbox", "production"}:
         raise MpesaError("Daraja environment must be sandbox or production.")
 
+    store_number = re.sub(r"\D", "", str(settings.MPESA_STORE_NUMBER or ""))
+    if account_type == "till" and environment == "production":
+        if not store_number:
+            raise MpesaError(
+                "Till STK Push in production requires MPESA_STORE_NUMBER on the server "
+                "(the Store / Head Office shortcode from the Daraja portal)."
+            )
+        if not re.fullmatch(r"\d{5,8}", store_number):
+            raise MpesaError("MPESA_STORE_NUMBER must be a valid 5 to 8 digit Store number.")
+
+    # Paybill and sandbox Till use the merchant shortcode for BusinessShortCode; production Till uses the store number.
+    business_shortcode = (
+        store_number if account_type == "till" and environment == "production" else shortcode
+    )
+
     return {
         "consumer_key": decrypt_business_credential(payment["mpesa_consumer_key"]),
         "consumer_secret": decrypt_business_credential(payment["mpesa_consumer_secret"]),
         "passkey": decrypt_business_credential(payment["mpesa_passkey"]),
         "shortcode": shortcode,
+        "store_number": business_shortcode,
         "account_type": account_type,
         "environment": environment,
     }
@@ -364,7 +380,8 @@ async def initiate_stk_push(
     phone = normalize_phone(phone_number)
     nairobi_time = datetime.now(timezone(timedelta(hours=3)))
     timestamp = nairobi_time.strftime("%Y%m%d%H%M%S")
-    password = _password(credentials["shortcode"], credentials["passkey"], timestamp)
+    business_shortcode = credentials.get("store_number") or credentials["shortcode"]
+    password = _password(business_shortcode, credentials["passkey"], timestamp)
     transaction_type = (
         "CustomerBuyGoodsOnline"
         if credentials["account_type"] == "till"
@@ -378,7 +395,7 @@ async def initiate_stk_push(
     )
 
     payload = {
-        "BusinessShortCode": credentials["shortcode"],
+        "BusinessShortCode": business_shortcode,
         "Password": password,
         "Timestamp": timestamp,
         "TransactionType": transaction_type,

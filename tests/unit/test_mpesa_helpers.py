@@ -116,9 +116,33 @@ def test_business_daraja_credentials_are_encrypted_and_not_returned(monkeypatch)
         "consumer_secret": "business-secret",
         "passkey": "business-passkey",
         "shortcode": "400200",
+        "store_number": "400200",
         "account_type": "paybill",
         "environment": "production",
     }
+
+
+def test_production_till_requires_mpesa_store_number(monkeypatch):
+    monkeypatch.setattr(
+        settings,
+        "MPESA_CREDENTIALS_ENCRYPTION_KEY",
+        Fernet.generate_key().decode("ascii"),
+    )
+    monkeypatch.setattr(settings, "MPESA_STORE_NUMBER", "")
+    saved = _merge_payment_settings(
+        {},
+        {
+            "mpesa_account_type": "till",
+            "mpesa_shortcode": "1959551",
+            "mpesa_environment": "production",
+            "mpesa_consumer_key": "business-key",
+            "mpesa_consumer_secret": "business-secret",
+            "mpesa_passkey": "business-passkey",
+        },
+    )
+
+    with pytest.raises(MpesaError, match="MPESA_STORE_NUMBER"):
+        resolve_business_credentials({"payment": saved})
 
 
 def test_business_credentials_are_unreadable_with_wrong_encryption_key(monkeypatch):
@@ -170,33 +194,55 @@ def test_business_stk_uses_its_own_paybill_and_till(monkeypatch):
     monkeypatch.setattr("app.services.mpesa.httpx.AsyncClient", Client)
     monkeypatch.setattr("app.services.mpesa.get_access_token", access_token)
 
-    for account_type, transaction_type in (
-        ("paybill", "CustomerPayBillOnline"),
-        ("till", "CustomerBuyGoodsOnline"),
-    ):
-        credentials = {
-            "consumer_key": "business-key",
-            "consumer_secret": "business-secret",
-            "passkey": "business-passkey",
-            "shortcode": "400200",
-            "account_type": account_type,
-            "environment": "production",
-        }
-        result = asyncio.run(
-            initiate_stk_push(
-                credentials=credentials,
-                phone_number="0712345678",
-                amount=100,
-                account_reference="ORDER123",
-                transaction_desc="Checkout",
-                callback_url="https://api.example.com/api/v1/payments/stk/callback",
-            )
+    paybill_credentials = {
+        "consumer_key": "business-key",
+        "consumer_secret": "business-secret",
+        "passkey": "business-passkey",
+        "shortcode": "400200",
+        "store_number": "400200",
+        "account_type": "paybill",
+        "environment": "production",
+    }
+    result = asyncio.run(
+        initiate_stk_push(
+            credentials=paybill_credentials,
+            phone_number="0712345678",
+            amount=100,
+            account_reference="ORDER123",
+            transaction_desc="Checkout",
+            callback_url="https://api.example.com/api/v1/payments/stk/callback",
         )
-        assert result["checkout_request_id"] == "checkout-1"
-        request = sent[-1][1]
-        assert request["BusinessShortCode"] == "400200"
-        assert request["PartyB"] == "400200"
-        assert request["TransactionType"] == transaction_type
+    )
+    assert result["checkout_request_id"] == "checkout-1"
+    paybill_request = sent[-1][1]
+    assert paybill_request["BusinessShortCode"] == "400200"
+    assert paybill_request["PartyB"] == "400200"
+    assert paybill_request["TransactionType"] == "CustomerPayBillOnline"
+
+    till_credentials = {
+        "consumer_key": "business-key",
+        "consumer_secret": "business-secret",
+        "passkey": "business-passkey",
+        "shortcode": "1959551",
+        "store_number": "1476243",
+        "account_type": "till",
+        "environment": "production",
+    }
+    result = asyncio.run(
+        initiate_stk_push(
+            credentials=till_credentials,
+            phone_number="0712345678",
+            amount=100,
+            account_reference="ORDER123",
+            transaction_desc="Checkout",
+            callback_url="https://api.example.com/api/v1/payments/stk/callback",
+        )
+    )
+    assert result["checkout_request_id"] == "checkout-1"
+    till_request = sent[-1][1]
+    assert till_request["BusinessShortCode"] == "1476243"
+    assert till_request["PartyB"] == "1959551"
+    assert till_request["TransactionType"] == "CustomerBuyGoodsOnline"
 
 
 def test_stk_account_reference_uses_paybill_account_number():
