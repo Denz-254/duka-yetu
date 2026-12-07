@@ -46,7 +46,10 @@ const MarketplaceProductPage = () => {
         </div>
         <div className="bg-white rounded-lg p-6 shadow-sm">
           <h1 className="text-2xl font-bold text-gray-800">{product.name}</h1>
-          <p className="text-sm text-gray-500 mt-1">Sold by {product.business_name}</p>
+          <p className="text-sm text-gray-500 mt-1">
+            Sold by {product.business_name}
+            {product.business_phone ? ` · ${product.business_phone}` : ''}
+          </p>
           <div className="flex text-amber-400 mt-2">
             {[0, 1, 2, 3, 4].map((i) => <FaStar key={i} className={i < 4 ? '' : 'text-gray-200'} />)}
           </div>

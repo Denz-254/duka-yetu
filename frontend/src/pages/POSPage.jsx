@@ -155,11 +155,7 @@ const POSPage = () => {
     ...(mpesaMode.mpesa_enabled === false ? [] : [{
       value: mobileMethod,
       icon: FaMobileAlt,
-      label: mpesaMode.account_type === 'till'
-        ? 'Till'
-        : mpesaMode.account_type === 'send_money'
-          ? 'Send Money'
-          : 'Paybill',
+      label: mpesaMode.account_type === 'send_money' ? 'Send Money' : 'M-Pesa',
     }]),
     { value: 'CARD', icon: FaCreditCard, label: 'Card' },
   ];

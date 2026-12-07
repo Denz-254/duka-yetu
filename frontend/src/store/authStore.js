@@ -108,6 +108,34 @@ const useAuthStore = create(
         }
       },
 
+      registerShopper: async (data) => {
+        set({ loading: true, error: null });
+        try {
+          const payload = { ...data };
+          if (!payload.username?.trim()) {
+            delete payload.username;
+          }
+          const response = await api.post('/auth/shop/register', payload);
+          const { user, token, message } = response.data;
+          set({
+            user,
+            business: null,
+            token: token.access_token,
+            isAuthenticated: true,
+            loading: false,
+          });
+          localStorage.setItem('token', token.access_token);
+          return { success: true, user, message };
+        } catch (error) {
+          const message = getApiError(error, 'Registration failed');
+          set({
+            error: message,
+            loading: false,
+          });
+          return { success: false, error: message };
+        }
+      },
+
       logout: () => {
         set({ user: null, business: null, token: null, isAuthenticated: false });
         localStorage.removeItem('token');

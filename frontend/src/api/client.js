@@ -73,9 +73,10 @@ api.interceptors.response.use(
       } catch {
         /* ignore */
       }
-      if (!window.location.pathname.includes('/login')) {
-        window.history.pushState({}, '', '/login');
-        window.dispatchEvent(new PopStateEvent('popstate'));
+      const path = window.location.pathname;
+      const isAuthPage = path.includes('/login') || path.includes('/register');
+      if (!isAuthPage) {
+        window.location.assign('/login');
       }
     }
     return Promise.reject(error);

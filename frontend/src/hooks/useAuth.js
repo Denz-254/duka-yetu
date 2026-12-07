@@ -9,6 +9,7 @@ export const useAuth = () => {
     error,
     login,
     register,
+    registerShopper,
     logout,
     clearError,
   } = useAuthStore();
@@ -21,6 +22,7 @@ export const useAuth = () => {
     error,
     login,
     register,
+    registerShopper,
     logout,
     clearError,
   };

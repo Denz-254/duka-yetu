@@ -1571,6 +1571,73 @@
   color: #0f172a;
 }
 
+.checkout-seller-contact {
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.checkout-seller-name {
+  font-weight: 600;
+  color: #0f172a;
+  margin: 0.15rem 0 0.35rem;
+}
+
+.checkout-seller-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  color: #ea580c;
+  text-decoration: none;
+}
+
+.checkout-seller-phone:hover {
+  text-decoration: underline;
+}
+
+.checkout-payment-mode {
+  margin-bottom: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.checkout-payment-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.75rem;
+  cursor: pointer;
+  background: #fff;
+}
+
+.checkout-payment-option:has(input:checked) {
+  border-color: #ea580c;
+  background: #fff7ed;
+}
+
+.checkout-payment-option input {
+  margin-top: 0.2rem;
+}
+
+.checkout-payment-option strong {
+  display: block;
+  font-size: 0.9rem;
+  color: #111827;
+}
+
+.checkout-payment-option small {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.78rem;
+  color: #6b7280;
+}
+
 .checkout-alert {
   margin: 0 0 16px;
   background: #fef2f2;

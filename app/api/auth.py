@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime, timedelta
 from sqlalchemy import func
 from typing import Optional
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 import logging
 
 from app.core.database import get_db
@@ -412,6 +412,14 @@ class ShopperRegisterRequest(BaseModel):
     phone: str = Field(..., min_length=9, max_length=30)
     password: str = Field(..., min_length=8)
     username: Optional[str] = Field(None, min_length=3, max_length=100)
+
+    @field_validator("username", mode="before")
+    @classmethod
+    def normalize_optional_username(cls, value):
+        if value is None:
+            return None
+        stripped = str(value).strip()
+        return stripped or None
 
 
 class ForgotPasswordRequest(BaseModel):

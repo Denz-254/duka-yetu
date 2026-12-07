@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { FaStore, FaUser, FaEnvelope, FaPhone, FaLock, FaEye, FaEyeSlash } from 'react-icons/fa';
 import { toast } from 'react-hot-toast';
-import api from '../api/client';
+import useMarketCartStore from '../store/marketCartStore';
 import useAuthStore from '../store/authStore';
 import Seo from '../components/common/Seo';
 
@@ -11,6 +11,9 @@ import Seo from '../components/common/Seo';
  */
 const ShopRegisterPage = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  const registerShopper = useAuthStore((state) => state.registerShopper);
+  const cartItems = useMarketCartStore((state) => state.items);
   const [form, setForm] = useState({
     name: '',
     email: '',
@@ -21,30 +24,21 @@ const ShopRegisterPage = () => {
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  const setAuth = (user, token) => {
-    useAuthStore.setState({
-      user,
-      business: null,
-      token: token.access_token,
-      isAuthenticated: true,
-      loading: false,
-    });
-    localStorage.setItem('token', token.access_token);
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    try {
-      const { data } = await api.post('/auth/shop/register', form);
-      setAuth(data.user, data.token);
+    const result = await registerShopper(form);
+    setLoading(false);
+    if (result.success) {
       toast.success('Account created — happy shopping!');
-      navigate('/shop/checkout');
-    } catch (err) {
-      toast.error(err.response?.data?.detail || 'Registration failed');
-    } finally {
-      setLoading(false);
+      const from = location.state?.from;
+      const target =
+        (typeof from === 'string' && from.startsWith('/shop') && from) ||
+        (cartItems.length ? '/shop/checkout' : '/shop');
+      navigate(target, { replace: true });
+      return;
     }
+    toast.error(result.error || 'Registration failed');
   };
 
   return (

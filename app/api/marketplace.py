@@ -6,7 +6,7 @@ import random
 import string
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -18,13 +18,14 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.business import Business
 from app.models.mpesa_transaction import MpesaTransaction
-from app.models.online_order import OnlineOrder
+from app.models.online_order import Notification, OnlineOrder
 from app.models.product import Product
 from app.models.resources import Category
 from app.services.mpesa import (
     BUSINESS_DARAJA_SECRET_KEYS,
     MpesaError,
     build_payment_instructions,
+    display_phone,
     initiate_stk_push,
     mpesa_callback_url,
     resolve_business_credentials,
@@ -55,6 +56,7 @@ class MarketProduct(BaseModel):
     image_url: Optional[str] = None
     business_id: str
     business_name: str
+    business_phone: str = ""
     category_id: Optional[str] = None
     category_name: Optional[str] = None
     is_featured: bool = False
@@ -104,6 +106,7 @@ def _to_market_product(product: Product, business: Business) -> MarketProduct:
         image_url=product.image_url,
         business_id=str(business.id) if business else "",
         business_name=business.name if business else "",
+        business_phone=display_phone(business.phone or "") if business else "",
         category_id=str(product.category_id) if product.category_id else None,
         category_name=product.category.name if product.category else None,
         is_featured=featured_active,
@@ -226,6 +229,7 @@ class MarketplaceCheckoutRequest(BaseModel):
     customer_phone: str = Field(..., min_length=9, max_length=30)
     customer_email: Optional[EmailStr] = None
     delivery_address: Optional[str] = None
+    payment_mode: Literal["instant", "on_delivery"] = "instant"
 
 
 class MarketplaceCheckoutResponse(BaseModel):
@@ -239,6 +243,8 @@ class MarketplaceCheckoutResponse(BaseModel):
     collection_mode: str
     request_status_uncertain: bool = False
     payment_instructions: dict = {}
+    seller_phone: Optional[str] = None
+    seller_name: Optional[str] = None
 
 
 class OrderStatusResponse(BaseModel):
@@ -365,6 +371,51 @@ async def marketplace_checkout(payload: MarketplaceCheckoutRequest, db: Session 
     )
     db.add(order)
     db.flush()
+
+    seller_phone = display_phone(business.phone or "")
+    seller_name = business.name
+
+    if payload.payment_mode == "on_delivery":
+        order.payment_method = "PAY_ON_DELIVERY"
+        order.fulfillment_status = "PROCESSING"
+        order.payment_details = {
+            "collection_mode": "on_delivery",
+            "seller_phone": seller_phone,
+            "seller_name": seller_name,
+            "payment_mode": "on_delivery",
+        }
+        db.add(
+            Notification(
+                audience="BUSINESS",
+                business_id=order.business_id,
+                title="New pay-on-delivery order",
+                message=(
+                    f"Order {order.order_number} is pay on delivery. "
+                    "Prepare the order and collect payment at delivery."
+                ),
+                type="ORDER",
+                data={"order_id": str(order.id), "order_number": order.order_number},
+                is_read=0,
+            )
+        )
+        db.commit()
+        db.refresh(order)
+        contact = seller_phone or "the seller"
+        return MarketplaceCheckoutResponse(
+            order_id=str(order.id),
+            order_number=order.order_number,
+            payment_id=str(order.id),
+            amount=order.total_amount,
+            commission_amount=order.commission_amount,
+            status="PENDING",
+            collection_mode="on_delivery",
+            seller_phone=seller_phone or None,
+            seller_name=seller_name,
+            customer_message=(
+                f"Order placed. Pay KES {total:.0f} when your order is delivered. "
+                f"Seller phone: {contact}."
+            ),
+        )
 
     if credentials:
         try:

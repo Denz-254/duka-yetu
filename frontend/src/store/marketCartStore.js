@@ -18,6 +18,7 @@ const useMarketCartStore = create(
             image_url: product.image_url,
             business_id: product.business_id,
             business_name: product.business_name,
+            business_phone: product.business_phone || '',
             quantity,
           });
         }

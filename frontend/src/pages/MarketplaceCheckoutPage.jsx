@@ -41,7 +41,10 @@ const MarketplaceCheckoutPage = () => {
   const [orderResult, setOrderResult] = useState(null);
   const [pendingOrder, setPendingOrder] = useState(null);
   const [paymentFailed, setPaymentFailed] = useState(false);
+  const [paymentMode, setPaymentMode] = useState('instant');
   const sellers = [...new Set(items.map((item) => item.business_id))];
+  const sellerName = items[0]?.business_name || '';
+  const sellerPhone = items[0]?.business_phone || '';
 
   useEffect(() => {
     if (!pendingOrder?.order_id || orderResult) return undefined;
@@ -110,8 +113,26 @@ const MarketplaceCheckoutPage = () => {
           form.delivery_county,
           form.delivery_landmark,
         ].filter(Boolean).join(', '),
+        payment_mode: paymentMode,
         items: items.map((item) => ({ product_id: item.id, quantity: item.quantity })),
       }, { timeout: 45000 });
+
+      if (data.collection_mode === 'on_delivery') {
+        clearCart();
+        setOrderResult({
+          ...data,
+          order_number: data.order_number,
+          total_amount: data.amount,
+          business_name: data.seller_name || sellerName,
+          seller_phone: data.seller_phone || sellerPhone,
+          payment_mode: 'on_delivery',
+        });
+        setPendingOrder(null);
+        setPaymentFailed(false);
+        setStatus('');
+        toast.success('Order placed — pay when your order is delivered');
+        return;
+      }
 
       if (data.collection_mode !== 'daraja') clearCart();
       setPendingOrder(data);
@@ -176,24 +197,41 @@ const MarketplaceCheckoutPage = () => {
   }
 
   if (orderResult) {
+    const onDelivery = orderResult.payment_mode === 'on_delivery';
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <Seo title="Order paid | DukaMall" path="/shop/checkout" noIndex />
+        <Seo
+          title={onDelivery ? 'Order placed | DukaMall' : 'Order paid | DukaMall'}
+          path="/shop/checkout"
+          noIndex
+        />
         <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8 max-w-md w-full text-center">
-          <h1 className="text-2xl font-bold text-green-700">Order Paid</h1>
+          <h1 className={`text-2xl font-bold ${onDelivery ? 'text-gray-900' : 'text-green-700'}`}>
+            {onDelivery ? 'Order placed' : 'Order paid'}
+          </h1>
           <p className="text-gray-600 mt-2">{orderResult.order_number}</p>
           <p className="text-gray-800 font-bold mt-4">{formatCurrency(orderResult.total_amount)}</p>
           <p className="text-sm text-gray-500 mt-2">
-            Seller: {orderResult.business_name}. Receipt: {orderResult.mpesa_receipt_number || '—'}
+            Seller: {orderResult.business_name || sellerName}
+            {onDelivery
+              ? `. Pay on delivery${orderResult.seller_phone ? ` · Call ${orderResult.seller_phone}` : ''}`
+              : `. Receipt: ${orderResult.mpesa_receipt_number || '—'}`}
           </p>
+          {onDelivery && (
+            <p className="text-sm text-gray-600 mt-3">
+              The shop will prepare your order and collect payment when it is delivered.
+            </p>
+          )}
           <div className="flex flex-col sm:flex-row gap-3 mt-6 justify-center">
-            <button
-              type="button"
-              onClick={downloadInvoice}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-gray-900 text-gray-900 font-semibold text-sm hover:bg-gray-900 hover:text-white"
-            >
-              <FaDownload /> Download Invoice
-            </button>
+            {!onDelivery && (
+              <button
+                type="button"
+                onClick={downloadInvoice}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-md border border-gray-900 text-gray-900 font-semibold text-sm hover:bg-gray-900 hover:text-white"
+              >
+                <FaDownload /> Download Invoice
+              </button>
+            )}
             <Link to="/shop" className="inline-flex items-center justify-center px-4 py-2 rounded-md bg-orange-500 text-white font-semibold text-sm">
               Continue shopping
             </Link>
@@ -239,7 +277,10 @@ const MarketplaceCheckoutPage = () => {
                 <div className="checkout-item__body">
                   <div>
                     <p className="checkout-item__name">{item.name}</p>
-                    <p className="checkout-item__merchant">{item.business_name}</p>
+                    <p className="checkout-item__merchant">
+                      {item.business_name}
+                      {item.business_phone ? ` · ${item.business_phone}` : ''}
+                    </p>
                   </div>
 
                   <div className="checkout-item__controls">
@@ -273,6 +314,50 @@ const MarketplaceCheckoutPage = () => {
                 The M-Pesa request was not completed. Your cart is still here; you can review it and try again.
               </p>
             )}
+
+            {items.length > 0 && (
+              <div className="checkout-seller-contact">
+                <p className="checkout-kicker">Seller</p>
+                <p className="checkout-seller-name">{sellerName}</p>
+                {sellerPhone ? (
+                  <a className="checkout-seller-phone" href={`tel:${sellerPhone.replace(/\s/g, '')}`}>
+                    <FaPhone /> {sellerPhone}
+                  </a>
+                ) : (
+                  <p className="text-sm text-gray-500">Seller phone not listed</p>
+                )}
+              </div>
+            )}
+
+            <div className="checkout-payment-mode" role="radiogroup" aria-label="Payment timing">
+              <p className="checkout-kicker">Payment</p>
+              <label className="checkout-payment-option">
+                <input
+                  type="radio"
+                  name="payment_mode"
+                  value="instant"
+                  checked={paymentMode === 'instant'}
+                  onChange={() => setPaymentMode('instant')}
+                />
+                <span>
+                  <strong>Pay instantly (M-Pesa)</strong>
+                  <small>STK prompt or M-Pesa steps now</small>
+                </span>
+              </label>
+              <label className="checkout-payment-option">
+                <input
+                  type="radio"
+                  name="payment_mode"
+                  value="on_delivery"
+                  checked={paymentMode === 'on_delivery'}
+                  onChange={() => setPaymentMode('on_delivery')}
+                />
+                <span>
+                  <strong>Pay on delivery</strong>
+                  <small>Pay the seller when you receive the order</small>
+                </span>
+              </label>
+            </div>
 
             <div className="checkout-form">
               <label className="checkout-field">
@@ -382,7 +467,9 @@ const MarketplaceCheckoutPage = () => {
               className="checkout-pay"
             >
               <FaMobileAlt />
-              {loading ? 'Starting M-Pesa payment...' : 'Send M-Pesa prompt'}
+              {loading
+                ? (paymentMode === 'on_delivery' ? 'Placing order...' : 'Starting M-Pesa payment...')
+                : (paymentMode === 'on_delivery' ? 'Place order (pay on delivery)' : 'Send M-Pesa prompt')}
             </button>
           </aside>
         </div>
